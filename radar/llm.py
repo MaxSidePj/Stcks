@@ -43,6 +43,7 @@ def _payload(c: dict) -> dict:
         "headlines_30d": [f"{i['date']} · {i['title']}" for i in (c.get("news") or {}).get("items", [])[:10]],
         "insider_aankopen_usd_90d": (c.get("insiders") or {}).get("value"),
         "grote_aandeelhouders_120d": (c.get("holders") or {}).get("events", []),
+        "bekende_beleggers_13f": c.get("gurus") or [],
     }
 
 

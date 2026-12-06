@@ -118,9 +118,29 @@ def score(cand: dict, today: date) -> dict:
             continue  # index funds buy mechanically: shown on the card, not scored
         elif e["kind"] in ("new", "up"):
             hp += 6 if e["specialist"] else 3
-            why.append(f"{'Biotech-specialist' if e['specialist'] else 'Insider/oprichter' if e.get('individual') else 'Grote belegger'} "
+            why.append(f"{'Specialist/topbelegger' if e['specialist'] else 'Insider/oprichter' if e.get('individual') else 'Grote belegger'} "
                        f"{'stapt in' if e['kind'] == 'new' else 'bouwt bij'}: {who}")
     parts["holders"] = max(-5, min(10, hp))
+
+    gp = 0
+    for g in cand.get("gurus") or []:
+        q = f"Q{(int(g['period'][5:7]) - 1) // 3 + 1} {g['period'][:4]}"
+        who = g["guru"].split(" (")[0]
+        if g["pc"] == "Put":
+            gp -= 3
+            risks.append(f"{who} heeft putopties (inzet op daling) per {q}")
+        elif g["change"] in ("new", "added"):
+            gp += 6 if g["weight"] >= 0.01 else 3   # a 0.1% position is a toe in the water, not conviction
+            why.append(f"{who}: {'nieuwe positie' if g['change'] == 'new' else 'bijgekocht'}"
+                       f"{' (calls)' if g['pc'] == 'Call' else ''} in {q}, {g['weight']:.1%} van portefeuille")
+        elif g["change"] == "held":
+            gp += 3
+            why.append(f"{who} houdt positie aan ({g['weight']:.1%} van portefeuille, {q})")
+        else:
+            gp -= 2
+            risks.append(f"{who} {'verkocht alles' if g['change'] == 'sold' else 'bouwde af'} in {q}")
+    if cand.get("gurus"):
+        parts["gurus"] = max(-5, min(8, gp))
 
     if top["kind"] in BINARY:
         risks.append("Binair event: bij slecht nieuws kan de koers 30-70% dalen")

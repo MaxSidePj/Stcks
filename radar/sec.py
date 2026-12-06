@@ -156,7 +156,8 @@ SPECIALISTS = ("ra capital", "baker bros", "perceptive", "deerfield", "rtw inves
                "fairmount", "cormorant", "commodore capital", "biotechnology value", "bvf", "vivo capital", "ecor1",
                "boxer capital", "suvretta", "logos global", "great point", "frazier", "vida ventures", "tcg crossover",
                "paradigm biocapital", "janus henderson", "farallon", "redmile", "samsara", "soleus", "adage capital",
-               "rock springs", "casdin", "acuta", "nextech", "foresite", "decheng", "point72", "eventide", "polar capital")
+               "rock springs", "casdin", "acuta", "nextech", "foresite", "decheng", "point72", "eventide", "polar capital",
+               "duquesne", "druckenmiller")
 # index / passive giants: their 5% filings are mechanical and say nothing about an upcoming event
 PASSIVE = ("blackrock", "vanguard", "state street", "geode", "invesco", "dimensional", "northern trust", "schwab",
            "fmr", "fidelity", "t. rowe", "capital research", "capital world", "wellington", "jpmorgan", "morgan stanley",

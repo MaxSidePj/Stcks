@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import cache
-from radar import catalysts, dashboard, dates, llm, news, prices, score, sec, trials
+from radar import catalysts, dashboard, dates, gurus, llm, news, prices, score, sec, trials
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
@@ -34,6 +34,7 @@ DEFAULTS = {
     "max_mcap_alert": 5e10,        # no "new opportunity" pushes for companies above this size
     "llm_top": 12,                 # candidates Claude analyses (needs ANTHROPIC_API_KEY)
     "show_top": 60,
+    "gurus": gurus.DEFAULT_GURUS,  # famous investors followed via their quarterly 13F: {"name": CIK}
 }
 
 
@@ -58,7 +59,7 @@ def load_watchlist() -> list[tuple[str, str]]:
 
 def load_state() -> dict:
     s = json.loads(STATE_FILE.read_text(encoding="utf-8")) if STATE_FILE.exists() else {}
-    for k, v in (("alerted", {}), ("keys", {}), ("countdown", {}), ("alerts", []), ("scores", {})):
+    for k, v in (("alerted", {}), ("keys", {}), ("countdown", {}), ("alerts", []), ("scores", {}), ("guru_seen", {})):
         s.setdefault(k, v)
     return s
 
@@ -110,6 +111,9 @@ def main():
     nw = news.market_scan(today, tmap, long_names, log)
     print(f"  {len(nw)} news catalysts", flush=True)
     found += tr + nw
+    print("13F famous investors ...", flush=True)
+    guru_reports = gurus.load(cfg, names, log)
+    guru_idx = gurus.by_ticker(guru_reports)
 
     watch = load_watchlist()
     watch_t = {t for t, _ in watch}
@@ -139,7 +143,8 @@ def main():
     print(f"{len(cands)} companies with catalysts", flush=True)
 
     # 3. enrich the most promising ----------------------------------------------------
-    enrich = [c for c in cands[:cfg["enrich_top"]]] + [c for c in cands[cfg["enrich_top"]:] if c["watch"]]
+    enrich = [c for c in cands[:cfg["enrich_top"]]] + \
+        [c for c in cands[cfg["enrich_top"]:] if c["watch"] or (c["catalysts"] and c["ticker"] in guru_idx)]
     for i, c in enumerate(enrich):
         print(f"  enrich {c['ticker']}", flush=True)
         c["px"] = prices.stats(c["ticker"])
@@ -147,6 +152,7 @@ def main():
         if shares and c["px"].get("price") and c["px"].get("currency") == "USD":
             c["mcap"] = shares * c["px"]["price"]
         c["news"] = news.company(c["name"], c["ticker"])
+        c["gurus"] = guru_idx.get(c["ticker"], [])
         if c.get("cik") and i < cfg["insider_top"]:
             c["insiders"] = sec.insider_buys(c["cik"])
             c["holders"] = sec.big_holders(c["cik"])
@@ -238,6 +244,15 @@ def main():
             f"{c['ticker']} {c['score']} · {catalysts.KINDS[c['catalysts'][0]['kind']].split(' (')[0]} · {dates.label(c['catalysts'][0].get('window'))}"
             for c in top), ["newspaper"], 2)
 
+    for r in guru_reports:                      # a famous investor published a new quarterly 13F
+        if state["guru_seen"].get(str(r["cik"])) != r["accn"]:
+            state["guru_seen"][str(r["cik"])] = r["accn"]
+            on_radar = [p["ticker"] for p in r["positions"] if p["ticker"] in state["scores"] and p["change"] in ("new", "added")]
+            body = gurus.summary(r) + (f"\n🎯 Ook op de radar: {', '.join(on_radar)}" if on_radar else "")
+            push(f"💼 {r['guru']}: nieuwe 13F", body, ["briefcase"], 4)
+            alerts.append({"date": now, "ticker": "", "kind": "guru", "title": f"{r['guru']}: nieuwe 13F ({r['period']})",
+                           "body": body.replace("\n", " · "), "score": 0})
+
     state["alerts"] = (list(reversed(alerts)) + state["alerts"])[:300]
     state["initialized"] = True
     state["last_run"] = now
@@ -246,7 +261,7 @@ def main():
     stats = {"sec": sum(1 for c in found if c["source"].startswith("SEC")), "trials": len(tr), "news": len(nw),
              "companies": len(cands), "seconds": round(time.monotonic() - t0), "ai": llm.available()}
     shown = ranked[:cfg["show_top"]] + [c for c in ranked[cfg["show_top"]:] if c["watch"]]
-    (SITE / "index.html").write_text(dashboard.render(shown, state["alerts"], stats, errors, now, cfg), encoding="utf-8")
+    (SITE / "index.html").write_text(dashboard.render(shown, state["alerts"], stats, errors, now, cfg, guru_reports), encoding="utf-8")
     STATE_FILE.write_text(json.dumps(state, separators=(",", ":")), encoding="utf-8")
     cache.prune(max_age_days=35)
     print(f"\nDone in {stats['seconds']}s: {len(ranked)} ranked, {sum(c['tier'] == 'Hot' for c in ranked)} hot, "

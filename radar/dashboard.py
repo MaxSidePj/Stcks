@@ -21,6 +21,7 @@ def _row(c: dict) -> dict:
         "hl": [{"t": i["title"], "u": i["url"], "d": i["date"]} for i in (c.get("news") or {}).get("items", [])[:6]],
         "ins": (c.get("insiders") or {}).get("value") or 0,
         "hold": (c.get("holders") or {}).get("events", []),
+        "gu": c.get("gurus") or [],
         "why": c.get("why", []), "risk": c.get("risks", []), "ai": c.get("ai"), "parts": c.get("parts", {}),
         "res": c.get("resolved", []),
         "c": [{"k": k["kind"], "g": GROUP[k["kind"]], "l": KINDS[k["kind"]], "wl": dates.label(k.get("window")),
@@ -31,8 +32,17 @@ def _row(c: dict) -> dict:
     }
 
 
-def render(cands, alerts, stats, errors, generated, cfg) -> str:
-    data = {"rows": [_row(c) for c in cands], "alerts": alerts[:150], "stats": stats, "errors": errors[:15],
+def _guru(r: dict) -> dict:
+    pos = [p for p in r["positions"] if p["change"] != "held" or p["weight"] >= 0.01][:120]
+    return {"g": r["guru"], "per": r["period"], "prev": r["prev_period"], "filed": r["filed"], "tot": r["total"],
+            "n": sum(1 for p in r["positions"] if p["value"]),
+            "url": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={r['cik']}&type=13F-HR",
+            "p": [{"t": p["ticker"], "n": p["name"], "pc": p["pc"], "v": p["value"] or p.get("old_value", 0),
+                   "w": p["weight"], "ch": p["change"], "cp": p["chg_pct"]} for p in pos]}
+
+
+def render(cands, alerts, stats, errors, generated, cfg, guru_reports=()) -> str:
+    data = {"rows": [_row(c) for c in cands], "gurus": [_guru(r) for r in guru_reports], "alerts": alerts[:150], "stats": stats, "errors": errors[:15],
             "generated": generated, "today": date.today().isoformat(), "alertMin": cfg["alert_min_score"]}
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str).replace("</", "<\\/")
     return HTML.replace("__DATA__", blob)
@@ -73,7 +83,7 @@ a{color:var(--wat);text-decoration:none}.src{color:var(--mu)}
 svg{vertical-align:middle}
 </style></head><body>
 <header><h1>🎯 Catalyst Radar<span id="gen"></span></h1>
-<nav id="tabs"><button data-t="radar" class="on">Radar</button><button data-t="cal">Kalender</button><button data-t="alerts">Alerts</button><button data-t="watch">Watchlist</button><button data-t="info">Uitleg</button></nav>
+<nav id="tabs"><button data-t="radar" class="on">Radar</button><button data-t="cal">Kalender</button><button data-t="alerts">Alerts</button><button data-t="watch">Watchlist</button><button data-t="gurus">Beleggers</button><button data-t="info">Uitleg</button></nav>
 <div class="filters" id="flt"><input id="q" placeholder="Zoek ticker, naam, ziekte…">
 <span class="chip" data-g="FDA">FDA</span><span class="chip" data-g="Studie">Studies</span><span class="chip" data-g="M&A">M&amp;A</span><span class="chip" data-g="EU">EU</span>
 <span class="chip" data-f="small">&lt; $2B</span><span class="chip" data-f="soon">≤ 90 dagen</span><span class="chip" data-f="cool">Nog niet gestegen</span></div>
@@ -109,7 +119,7 @@ function card(r){
  const parts=Object.entries(r.parts).map(([k,v])=>`${k} ${v>0?"+":""}${v}`).join(" · ");
  return `<div class="card"><div class="top"><div class="sc ${r.tier.split(" ")[0]}">${r.s||"–"}</div><div style="min-width:0;flex:1"><div class="tk">${esc(r.t)}${r.w?'<span class="badge">watchlist</span>':""}</div><div class="nm">${esc(r.n)}</div></div>${spark(r.sp)}</div>
  ${ev}
- <div class="meta"><span>mcap <b>${money(r.mcap)}</b></span><span>1m <b class="${cls(r.r1)}">${pct(r.r1)}</b></span><span>3m <b class="${cls(r.r3)}">${pct(r.r3)}</b></span><span>van top <b>${pct(r.fh)}</b></span>${r.vr?`<span>volume <b>${r.vr.toFixed(1)}x</b></span>`:""}<span>nieuws 30d <b>${r.n30??"–"}</b></span>${r.hold.some(h=>h.kind!=="exit"&&!h.passive)?`<span>grote beleggers <b class="pos">${r.hold.filter(h=>h.kind!=="exit"&&!h.passive).length}</b></span>`:""}${r.ins?`<span>insiders <b class="pos">$${(r.ins/1e3).toFixed(0)}k</b></span>`:""}</div>
+ <div class="meta"><span>mcap <b>${money(r.mcap)}</b></span><span>1m <b class="${cls(r.r1)}">${pct(r.r1)}</b></span><span>3m <b class="${cls(r.r3)}">${pct(r.r3)}</b></span><span>van top <b>${pct(r.fh)}</b></span>${r.vr?`<span>volume <b>${r.vr.toFixed(1)}x</b></span>`:""}<span>nieuws 30d <b>${r.n30??"–"}</b></span>${r.hold.some(h=>h.kind!=="exit"&&!h.passive)?`<span>grote beleggers <b class="pos">${r.hold.filter(h=>h.kind!=="exit"&&!h.passive).length}</b></span>`:""}${r.gu.map(g=>`<span>${esc(g.guru.split(" (")[0].split(" ").pop())} <b class="${g.pc==="Put"||g.change==="sold"||g.change==="reduced"?"neg":"pos"}">${g.pc==="Put"?"puts":g.change==="new"?"nieuw":g.change==="added"?"bijgekocht":g.change==="held"?"houdt":g.change==="sold"?"verkocht":"afgebouwd"}</b></span>`).join("")}${r.ins?`<span>insiders <b class="pos">$${(r.ins/1e3).toFixed(0)}k</b></span>`:""}</div>
  ${r.why.length?`<ul>${r.why.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:""}
  ${r.risk.length?`<ul class="risk">${r.risk.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:""}
  ${ai}
@@ -130,17 +140,25 @@ function info(){const s=D.stats;return `<div class="card"><h3 style="margin-top:
 <li><b>ClinicalTrials.gov</b>: fase 3-studies van beursgenoteerde sponsors waarvan de primaire afronding net voorbij is of eraan komt → resultaten volgen meestal binnen 1-4 maanden.</li>
 <li><b>Google News</b>: marktbrede catalyst-headlines, plus per kandidaat hoeveel er al over geschreven wordt.</li>
 <li><b>Koers & insiders</b>: is het aandeel al opgelopen? Kopen insiders met eigen geld (Form 4)?</li>
+<li><b>Bekende beleggers (13F)</b>: elk kwartaal de volledige portefeuille van o.a. Stan Druckenmiller (Duquesne). Nieuwe of bijgekochte positie in een radar-kandidaat = extra punten; verkopen of puts = minpunten. Push zodra een nieuwe 13F verschijnt. Uit te breiden in config.json → radar → gurus.</li>
 <li><b>Grote beleggers</b>: nieuwe of groeiende belangen ≥5% (Schedule 13G/13D). Extra gewicht voor activisten (13D) en biotech-specialisten (RA Capital, Baker Bros, Perceptive, Deerfield, RTW …); afbouw telt negatief.</li>
 ${s.ai?"<li><b>Claude</b> leest het bewijs van de top-kandidaten en schrijft een korte thesis + inschatting of het al ingeprijsd is.</li>":"<li><i>Optioneel:</i> zet een ANTHROPIC_API_KEY secret om Claude per top-kandidaat een thesis te laten schrijven.</li>"}</ul>
-<h3>Score (0-100)</h3><ul><li><b>catalyst</b>: soort event × timing (sweet spot: 2 weken – 4 maanden ervoor)</li><li><b>size</b>: small/mid caps bewegen het hardst op één event</li><li><b>priced</b>: nog niet gestegen in 3 maanden = publiek nog niet ingespeeld</li><li><b>attention</b>: weinig headlines = onder de radar</li><li><b>insiders</b>, <b>holders</b> (grote beleggers) en <b>stack</b> (meerdere catalysts)</li></ul>
+<h3>Score (0-100)</h3><ul><li><b>catalyst</b>: soort event × timing (sweet spot: 2 weken – 4 maanden ervoor)</li><li><b>size</b>: small/mid caps bewegen het hardst op één event</li><li><b>priced</b>: nog niet gestegen in 3 maanden = publiek nog niet ingespeeld</li><li><b>attention</b>: weinig headlines = onder de radar</li><li><b>insiders</b>, <b>holders</b> (grote beleggers), <b>gurus</b> (13F) en <b>stack</b> (meerdere catalysts)</li></ul>
 <p><b style="color:#2ecc8f">Hot</b> ≥ 72 · <b>Radar</b> ≥ 55 · push-alert vanaf ${D.alertMin} (+ aftelling 14 en 3 dagen voor een exacte datum).</p>
 <p style="color:#ffc78a">⚠ Binaire events (FDA, studieresultaten) kunnen ook 30-70% koersverlies geven. Dit is een onderzoekstool, geen beleggingsadvies — lees altijd de bron.</p>
 <p class="src">Laatste run: ${s.sec} SEC-hits, ${s.trials} studies, ${s.news} nieuws-hits, ${s.companies} bedrijven, ${s.seconds}s.</p>
 ${D.errors.length?`<details><summary>Waarschuwingen (${D.errors.length})</summary><ul>${D.errors.map(e=>`<li>${esc(e)}</li>`).join("")}</ul></details>`:""}</div>`}
+const CH={new:"🆕 Nieuwe posities",added:"➕ Bijgekocht (≥ +20% aandelen)",reduced:"➖ Afgebouwd (≥ −20%)",sold:"❌ Volledig verkocht",held:"Grootste posities (ongewijzigd)"};
+function gurus(){if(!D.gurus.length)return`<div class="empty">Geen 13F-data. Voeg beleggers toe in config.json → radar → gurus.</div>`;
+ const onRadar=new Set(D.rows.filter(r=>r.c.length).map(r=>r.t));
+ return D.gurus.map(g=>`<div class="card"><div class="tk">💼 ${esc(g.g)}</div><div class="nm">13F per ${esc(g.per)} (vorige: ${esc(g.prev||"–")}) · gepubliceerd ${esc(g.filed)} · ${money(g.tot)} · ${g.n} posities · <a href="${g.url}" target="_blank">SEC</a></div>
+ ${["new","added","reduced","sold","held"].map(ch=>{const ps=g.p.filter(p=>p.ch===ch).slice(0,ch==="held"?10:40);if(!ps.length)return"";
+  return `<div class="cat"><b>${CH[ch]}</b><ul>${ps.map(p=>`<li>${p.t?`<a href="#" onclick="jump('${esc(p.t)}');return false"><b>${esc(p.t)}</b></a>`:""} ${esc(p.n)}${p.pc?` <span class="badge">${esc(p.pc)}</span>`:""} · ${money(p.v)}${ch!=="sold"?` · ${(p.w*100).toFixed(1)}%`:""}${p.cp!=null&&ch!=="sold"&&ch!=="new"?` · aandelen ${p.cp>0?"+":""}${(p.cp*100).toFixed(0)}%`:""}${onRadar.has(p.t)?' <span class="badge" style="background:#173a2c;color:#2ecc8f">🎯 op radar</span>':""}</li>`).join("")}</ul></div>`}).join("")}
+ <div class="src" style="margin-top:8px">Een 13F toont posities op het einde van het kwartaal en verschijnt tot 45 dagen later: het is een vertraagd beeld. Alleen Amerikaans genoteerde posities; shorts zijn niet zichtbaar.</div></div>`).join("")}
 function jump(t){tab="radar";$("#q").value=t;draw()}
 function draw(){document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
  $("#flt").style.display=(tab==="radar"||tab==="cal")?"flex":"none";
- $("#out").innerHTML=({radar,cal,alerts,watch,info})[tab]()+`<div class="foot">Bijgewerkt ${esc(D.generated.replace("T"," "))} UTC · geen beleggingsadvies</div>`}
+ $("#out").innerHTML=({radar,cal,alerts,watch,info,gurus})[tab]()+`<div class="foot">Bijgewerkt ${esc(D.generated.replace("T"," "))} UTC · geen beleggingsadvies</div>`}
 $("#gen").textContent=D.rows.filter(r=>r.tier==="Hot").length+" hot · "+D.rows.filter(r=>r.c.length).length+" op de radar";
 $("#tabs").onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;draw()}};
 $("#flt").onclick=e=>{const g=e.target.dataset.g,f=e.target.dataset.f;if(!g&&!f)return;const s=g?groups:flags,k=g||f;s.has(k)?s.delete(k):s.add(k);e.target.classList.toggle("on");draw()};
