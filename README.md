@@ -15,6 +15,8 @@ mobiel dashboard op GitHub Pages.
 | **Google News** | Marktbrede catalyst-headlines + per kandidaat: hoeveel aandacht is er al? Is het event al gebeurd? | "Publiek nog niet ingespeeld" meten |
 | **Koersdata** (Yahoo) | 1m/3m-rendement, afstand tot top, volume-spike | Al opgelopen = (deels) ingeprijsd |
 | **SEC Form 4** | Insiders die met eigen geld kopen | Overtuiging van mensen die het weten |
+| **SEC Schedule 13D/13G** | Nieuwe/groeiende belangen ≥5%: activisten, biotech-specialisten (RA Capital, Baker Bros, …) | Smart money bouwt posities op vóór events |
+| **SEC 13F** (kwartaal) | Volledige portefeuille van bekende beleggers, standaard **Stan Druckenmiller** (Duquesne): nieuw / bijgekocht / verkocht. Tab *Beleggers* + push bij elke nieuwe 13F | Meer beleggers volgen: `config.json` → `radar` → `gurus` → `"Naam": CIK` (CIK opzoeken op sec.gov/edgar/search) |
 | **Claude** *(optioneel)* | Leest het bewijs van de top 12 en schrijft een thesis + "al ingeprijsd?" + grootste risico | Filtert ruis en boilerplate |
 
 ## Score (0-100)

@@ -8,7 +8,10 @@
     "enrich_top": 45,
     "llm_top": 12,
     "max_docs_per_run": 450,
-    "show_top": 60
+    "show_top": 60,
+    "gurus": {
+      "Stan Druckenmiller (Duquesne)": 1536411
+    }
   },
   "revenue_growth_threshold": 0.1,
   "fcf_margin_threshold": 0.1,
