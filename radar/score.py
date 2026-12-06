@@ -1,0 +1,117 @@
+"""Radar score 0-100: how attractive is it to be in BEFORE this event?
+
+  catalyst   - kind of event (FDA decision > readout > ... ) x timing sweet spot (2 weeks - 4 months)
+  size       - small/mid caps move most on one event; mega caps barely
+  priced-in  - stock has NOT run up yet and few headlines = the public is not on it yet
+  conviction - insiders buying with their own money, several catalysts stacking
+"""
+from __future__ import annotations
+
+from datetime import date
+
+from radar import dates
+from radar.catalysts import KINDS, WEIGHT
+
+BINARY = {"fda", "adcom", "readout", "trial", "eu"}
+SOURCE_TRUST = {"SEC": 1.0, "ClinicalTrials.gov": 0.85, "Nieuws": 0.7}
+
+
+def timing(c: dict, today: date) -> float:
+    w = c.get("window")
+    if not w:
+        seen = date.fromisoformat(c["seen"]) if c.get("seen") else today
+        age = (today - seen).days
+        return 0.9 if age <= 14 else 0.6 if age <= 45 else 0.3
+    days = (dates.midpoint(w) - today).days
+    if date.fromisoformat(w["start"]) <= today:
+        return 0.85            # inside the window: could land any day
+    if days <= 14:
+        return 0.9
+    if days <= 120:
+        return 1.0             # sweet spot: early enough to position, close enough to matter
+    if days <= 240:
+        return 0.7
+    return 0.4
+
+
+def catalyst_points(c: dict, today: date) -> float:
+    trust = next((v for k, v in SOURCE_TRUST.items() if c["source"].startswith(k)), 0.7)
+    precise = 1.0 if (c.get("window") or {}).get("exact") else 0.92
+    return WEIGHT[c["kind"]] * timing(c, today) * trust * (precise if c.get("window") else 1.0)
+
+
+def dedupe(cats: list[dict]) -> list[dict]:
+    """Same event mentioned in several filings/headlines -> keep the best-sourced one."""
+    best: dict[tuple, dict] = {}
+    for c in cats:
+        w = c.get("window") or {}
+        key = (c["kind"], w.get("start", "")[:7], w.get("end", "")[:7]) if w else (c["kind"], c["evidence"][:60])
+        prev = best.get(key)
+        if not prev or (c["source"].startswith("SEC") and not prev["source"].startswith("SEC")) or \
+                (c["source"][:3] == prev["source"][:3] and (c.get("seen") or "") > (prev.get("seen") or "")):
+            if prev:
+                c.setdefault("also", []).append(prev["url"])
+            best[key] = c
+    return list(best.values())
+
+
+def score(cand: dict, today: date) -> dict:
+    cats = sorted(cand["catalysts"], key=lambda c: -catalyst_points(c, today))
+    cand["catalysts"] = cats
+    why, risks, parts = [], [], {}
+    top = cats[0]
+    parts["catalyst"] = catalyst_points(top, today)
+    why.append(f"{KINDS[top['kind']]} · {dates.label(top.get('window'))}")
+    kinds = {c["kind"] for c in cats[1:]} - {top["kind"]}
+    parts["stack"] = min(10, 4 * len(kinds) + (2 if len(cats) > 1 else 0))
+    if kinds:
+        why.append("Meerdere catalysts: " + ", ".join(KINDS[k].split(" (")[0] for k in sorted(kinds)))
+
+    mcap = cand.get("mcap")
+    if mcap is None:
+        parts["size"] = 4
+    else:
+        parts["size"] = 14 if mcap < 3e8 else 18 if mcap < 2e9 else 12 if mcap < 1e10 else 5 if mcap < 4e10 else 0 if mcap < 1.5e11 else -10
+        if mcap < 3e8:
+            risks.append("Microcap: zeer volatiel, vaak verwatering via aandelenuitgifte")
+
+    px = cand.get("px") or {}
+    r3 = px.get("r3m")
+    if r3 is None:
+        parts["priced"] = 0
+    else:
+        parts["priced"] = 12 if r3 < -0.10 else 10 if r3 < 0.15 else 3 if r3 < 0.40 else -6 if r3 < 0.80 else -15
+        if r3 < 0.15:
+            why.append(f"Koers nog niet opgelopen ({r3:+.0%} in 3m)")
+        elif r3 >= 0.40:
+            risks.append(f"Al {r3:+.0%} gestegen in 3 maanden: deels ingeprijsd")
+    if (px.get("vol_ratio") or 0) >= 2.5:
+        why.append(f"Volume {px['vol_ratio']:.1f}x hoger dan normaal: iemand positioneert zich")
+
+    nw = cand.get("news") or {}
+    if "n30" in nw:
+        n = nw["n30"]
+        parts["attention"] = 10 if n <= 5 else 6 if n <= 15 else 2 if n <= 40 else -4
+        if n <= 15:
+            why.append(f"Weinig media-aandacht ({n} headlines in 30d)")
+        if nw.get("neg", 0) >= 2:
+            parts["attention"] -= 6
+            risks.append("Negatieve headlines (offering/onderzoek/vertraging)")
+    else:
+        parts["attention"] = 0
+
+    ins = (cand.get("insiders") or {}).get("value", 0)
+    parts["insiders"] = 10 if ins >= 100_000 else 5 if ins >= 25_000 else 0
+    if ins >= 25_000:
+        why.append(f"Insiders kochten ${ins / 1e3:,.0f}k op de beurs (90d)")
+
+    if top["kind"] in BINARY:
+        risks.append("Binair event: bij slecht nieuws kan de koers 30-70% dalen")
+    total = max(0, min(100, round(sum(parts.values()))))
+    tier = "Hot" if total >= 72 else "Radar" if total >= 55 else "Watch"
+    return {"score": total, "tier": tier, "parts": {k: round(v, 1) for k, v in parts.items()}, "why": why, "risks": risks}
+
+
+def prelim(cats: list[dict], today: date) -> float:
+    pts = sorted((catalyst_points(c, today) for c in cats), reverse=True)
+    return pts[0] + min(10, 4 * (len({c["kind"] for c in cats}) - 1))
