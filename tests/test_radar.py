@@ -2,7 +2,7 @@
 import unittest
 from datetime import date
 
-from radar import catalysts, dates, score, sec
+from radar import catalysts, dates, gurus, score, sec
 
 TODAY = date(2026, 12, 6)
 
@@ -135,6 +135,24 @@ class Holders(unittest.TestCase):
              "catalysts": [{"kind": "fda", "source": "SEC 8-K", "evidence": "e", "url": "u", "seen": "2026-11-30",
                             "window": {"start": "2027-02-01", "end": "2027-02-01", "exact": True, "text": "x"}}]}
         self.assertEqual(score.score(c, TODAY)["parts"]["holders"], 3)  # founder +3, BlackRock 0
+
+
+class Gurus(unittest.TestCase):
+    def test_compare_quarters(self):
+        P = lambda n, sh, v, pc="": {"name": n, "cusip": n, "cls": "COM", "pc": pc, "shares": sh, "value": v}  # noqa: E731
+        prev = {"A|": P("A", 100, 1e6), "B|": P("B", 100, 1e6), "C|": P("C", 100, 1e6), "D|": P("D", 100, 1e6)}
+        cur = {"A|": P("A", 150, 2e6), "B|": P("B", 100, 1e6), "C|": P("C", 50, 5e5), "E|": P("E", 10, 5e5)}
+        ch = {p["name"]: p["change"] for p in gurus.compare(cur, prev)}
+        self.assertEqual(ch, {"A": "added", "B": "held", "C": "reduced", "D": "sold", "E": "new"})
+
+    def test_score(self):
+        c = {"ticker": "X", "name": "X", "gurus": [{"guru": "Stan Druckenmiller (Duquesne)", "period": "2026-09-30",
+             "change": "new", "weight": 0.031, "value": 1e8, "pc": "", "chg_pct": None}],
+             "catalysts": [{"kind": "fda", "source": "SEC 8-K", "evidence": "e", "url": "u", "seen": "2026-11-30",
+                            "window": {"start": "2027-02-01", "end": "2027-02-01", "exact": True, "text": "x"}}]}
+        res = score.score(c, TODAY)
+        self.assertEqual(res["parts"]["gurus"], 6)
+        self.assertIn("Stan Druckenmiller: nieuwe positie in Q3 2026, 3.1% van portefeuille", res["why"])
 
 
 if __name__ == "__main__":
