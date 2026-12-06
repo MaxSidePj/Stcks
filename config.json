@@ -1,4 +1,15 @@
 {
+  "radar": {
+    "alert_min_score": 65,
+    "max_mcap_alert": 50000000000,
+    "countdown_days": [14, 3],
+    "lookback_days": 45,
+    "horizon_days": 450,
+    "enrich_top": 45,
+    "llm_top": 12,
+    "max_docs_per_run": 450,
+    "show_top": 60
+  },
   "revenue_growth_threshold": 0.1,
   "fcf_margin_threshold": 0.1,
   "roe_threshold": 0.15,

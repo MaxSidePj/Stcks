@@ -3,6 +3,8 @@
 # European:    ticker with exchange suffix = company name (or LEI), e.g.  ABI.BR = Anheuser-Busch
 #              (Euronext Brussels .BR, Amsterdam .AS, Paris .PA, Xetra .DE, Milan .MI, Madrid .MC ...)
 # Lines starting with # are ignored.
+# Catalyst Radar: watchlist names are always checked for upcoming events and get a push for every new catalyst.
+ARGX
 AAPL
 MSFT
 NVDA
