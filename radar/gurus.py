@@ -112,7 +112,10 @@ def compare(cur: dict, prev: dict) -> list[dict]:
 
 def load(cfg: dict, names: dict, log) -> list[dict]:
     reports, prefix_idx = [], _prefix_index(names)
-    for label, cik in (cfg.get("gurus") or DEFAULT_GURUS).items():
+    for label, spec in (cfg.get("gurus") or DEFAULT_GURUS).items():
+        # "Name": CIK  or  "Name": {"cik": CIK, "score": false}  (score false = show on dashboard, ignore in score:
+        # useful for giant banks such as Goldman Sachs whose 13F mostly reflects client flows)
+        cik, scored = (spec.get("cik"), spec.get("score", True)) if isinstance(spec, dict) else (spec, True)
         try:
             fl, filer = _filings(int(cik))
             if len(fl) < 1:
@@ -125,7 +128,7 @@ def load(cfg: dict, names: dict, log) -> list[dict]:
         pos = compare(cur, prev)
         for p in pos:
             p["ticker"] = _ticker(p["name"], names, prefix_idx)
-        reports.append({"guru": label, "cik": int(cik), "filer": filer, "accn": fl[0]["accn"], "filed": fl[0]["filed"],
+        reports.append({"guru": label, "cik": int(cik), "filer": filer, "score": scored, "accn": fl[0]["accn"], "filed": fl[0]["filed"],
                         "period": fl[0]["period"], "prev_period": fl[1]["period"] if len(fl) > 1 else None,
                         "total": sum(p["value"] for p in pos), "positions": pos})
     return reports
@@ -138,7 +141,7 @@ def by_ticker(reports: list[dict]) -> dict[str, list[dict]]:
             if p["ticker"]:
                 idx.setdefault(p["ticker"], []).append({"guru": r["guru"], "period": r["period"], "change": p["change"],
                                                         "weight": p["weight"], "value": p["value"], "pc": p["pc"],
-                                                        "chg_pct": p["chg_pct"]})
+                                                        "chg_pct": p["chg_pct"], "score": r.get("score", True)})
     return idx
 
 

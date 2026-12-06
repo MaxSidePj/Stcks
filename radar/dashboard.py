@@ -29,7 +29,25 @@ def _row(c: dict) -> dict:
                "wt": (k.get("window") or {}).get("text"), "e": k["evidence"], "src": k["source"], "u": k["url"],
                "seen": k.get("seen")} for k in c["catalysts"][:8]],
         "cik": c.get("cik"),
+        "fu": _fund(c.get("fund")),
+        "pol": c.get("pol"), "md": c.get("media"),
     }
+
+
+def _fund(f: dict | None) -> dict | None:
+    if not f:
+        return None
+    keys = ("last_q", "rev_yoy", "rev_yoy_prev", "rev_fy_growth", "margin", "margin_prev", "fcf_margin", "dilution",
+            "turned_profitable", "rev_quarters", "rev_years")
+    return {k: f.get(k) for k in keys if f.get(k) is not None}
+
+
+def _ins(r: dict) -> dict:
+    px = r.get("px") or {}
+    return {"t": r["ticker"], "n": r["name"], "s": r["score"], "tier": r["tier"], "mcap": r.get("mcap"),
+            "r3": px.get("r3m"), "r1": px.get("r1m"), "p": px.get("price"), "sp": px.get("spark") or [],
+            "oi": r["oi"], "fu": _fund(r.get("fund")), "why": r["why"], "risk": r["risks"], "parts": r["parts"],
+            "cik": r.get("cik"), "md": r.get("media"), "pol": r.get("pol")}
 
 
 def _guru(r: dict) -> dict:
@@ -41,9 +59,18 @@ def _guru(r: dict) -> dict:
                    "w": p["weight"], "ch": p["change"], "cp": p["chg_pct"]} for p in pos]}
 
 
-def render(cands, alerts, stats, errors, generated, cfg, guru_reports=()) -> str:
+def render(cands, alerts, stats, errors, generated, cfg, guru_reports=(), extra=None) -> str:
+    extra = extra or {}
+    med = extra.get("media") or {}
+    pol = sorted(extra.get("politicians") or [], key=lambda t: (t["filed"], t["traded"]), reverse=True)
     data = {"rows": [_row(c) for c in cands], "gurus": [_guru(r) for r in guru_reports], "alerts": alerts[:150], "stats": stats, "errors": errors[:15],
-            "generated": generated, "today": date.today().isoformat(), "alertMin": cfg["alert_min_score"]}
+            "generated": generated, "today": date.today().isoformat(), "alertMin": cfg["alert_min_score"],
+            "ins": [_ins(r) for r in extra.get("insiders") or []],
+            "pol": [{k: t[k] for k in ("member", "district", "ticker", "asset", "type", "partial", "option", "owner",
+                                       "traded", "filed", "amount", "mid", "url")} for t in pol[:400]],
+            "follow": cfg.get("politicians_follow") or [],
+            "med": {"items": (med.get("items") or [])[:120], "by": med.get("by_ticker") or {}, "feeds": med.get("feeds") or []},
+            "track": extra.get("track") or {"summary": [], "signals": []}}
     blob = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str).replace("</", "<\\/")
     return HTML.replace("__DATA__", blob)
 
@@ -83,7 +110,7 @@ a{color:var(--wat);text-decoration:none}.src{color:var(--mu)}
 svg{vertical-align:middle}
 </style></head><body>
 <header><h1>🎯 Catalyst Radar<span id="gen"></span></h1>
-<nav id="tabs"><button data-t="radar" class="on">Radar</button><button data-t="cal">Kalender</button><button data-t="alerts">Alerts</button><button data-t="watch">Watchlist</button><button data-t="gurus">Beleggers</button><button data-t="info">Uitleg</button></nav>
+<nav id="tabs"><button data-t="radar" class="on">Radar</button><button data-t="cal">Kalender</button><button data-t="alerts">Alerts</button><button data-t="watch">Watchlist</button><button data-t="ins">Insiders</button><button data-t="pol">Politici</button><button data-t="gurus">Beleggers</button><button data-t="med">Media</button><button data-t="res">Resultaten</button><button data-t="info">Uitleg</button></nav>
 <div class="filters" id="flt"><input id="q" placeholder="Zoek ticker, naam, ziekte…">
 <span class="chip" data-g="FDA">FDA</span><span class="chip" data-g="Studie">Studies</span><span class="chip" data-g="M&A">M&amp;A</span><span class="chip" data-g="EU">EU</span>
 <span class="chip" data-f="small">&lt; $2B</span><span class="chip" data-f="soon">≤ 90 dagen</span><span class="chip" data-f="cool">Nog niet gestegen</span></div>
@@ -119,13 +146,56 @@ function card(r){
  const parts=Object.entries(r.parts).map(([k,v])=>`${k} ${v>0?"+":""}${v}`).join(" · ");
  return `<div class="card"><div class="top"><div class="sc ${r.tier.split(" ")[0]}">${r.s||"–"}</div><div style="min-width:0;flex:1"><div class="tk">${esc(r.t)}${r.w?'<span class="badge">watchlist</span>':""}</div><div class="nm">${esc(r.n)}</div></div>${spark(r.sp)}</div>
  ${ev}
- <div class="meta"><span>mcap <b>${money(r.mcap)}</b></span><span>1m <b class="${cls(r.r1)}">${pct(r.r1)}</b></span><span>3m <b class="${cls(r.r3)}">${pct(r.r3)}</b></span><span>van top <b>${pct(r.fh)}</b></span>${r.vr?`<span>volume <b>${r.vr.toFixed(1)}x</b></span>`:""}<span>nieuws 30d <b>${r.n30??"–"}</b></span>${r.hold.some(h=>h.kind!=="exit"&&!h.passive)?`<span>grote beleggers <b class="pos">${r.hold.filter(h=>h.kind!=="exit"&&!h.passive).length}</b></span>`:""}${r.gu.map(g=>`<span>${esc(g.guru.split(" (")[0].split(" ").pop())} <b class="${g.pc==="Put"||g.change==="sold"||g.change==="reduced"?"neg":"pos"}">${g.pc==="Put"?"puts":g.change==="new"?"nieuw":g.change==="added"?"bijgekocht":g.change==="held"?"houdt":g.change==="sold"?"verkocht":"afgebouwd"}</b></span>`).join("")}${r.ins?`<span>insiders <b class="pos">$${(r.ins/1e3).toFixed(0)}k</b></span>`:""}</div>
+ <div class="meta"><span>mcap <b>${money(r.mcap)}</b></span><span>1m <b class="${cls(r.r1)}">${pct(r.r1)}</b></span><span>3m <b class="${cls(r.r3)}">${pct(r.r3)}</b></span><span>van top <b>${pct(r.fh)}</b></span>${r.vr?`<span>volume <b>${r.vr.toFixed(1)}x</b></span>`:""}<span>nieuws 30d <b>${r.n30??"–"}</b></span>${r.hold.some(h=>h.kind!=="exit"&&!h.passive)?`<span>grote beleggers <b class="pos">${r.hold.filter(h=>h.kind!=="exit"&&!h.passive).length}</b></span>`:""}${r.gu.map(g=>`<span>${esc(g.guru.split(" (")[0].split(" ").pop())} <b class="${g.pc==="Put"||g.change==="sold"||g.change==="reduced"?"neg":"pos"}">${g.pc==="Put"?"puts":g.change==="new"?"nieuw":g.change==="added"?"bijgekocht":g.change==="held"?"houdt":g.change==="sold"?"verkocht":"afgebouwd"}</b></span>`).join("")}${r.ins?`<span>insiders <b class="pos">$${(r.ins/1e3).toFixed(0)}k</b></span>`:""}${extraChips(r)}</div>
  ${r.why.length?`<ul>${r.why.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:""}
  ${r.risk.length?`<ul class="risk">${r.risk.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:""}
  ${ai}
- <details><summary>Bewijs (${r.c.length}) · headlines · score-opbouw</summary>${cats}${res?`<ul class="risk">${res}</ul>`:""}${r.hold.length?`<div class="cat"><b>Grote aandeelhouders (≥5%, 120d)</b><ul>${r.hold.map(h=>`<li class="${h.kind==="exit"?"neg":""}">${esc(h.name)} · ${h.pct}%${h.delta!=null?` (${h.delta>0?"+":""}${h.delta})`:""} · ${h.activist?"13D activist":h.individual?"persoon":"13G"}${h.specialist?" · biotech-specialist":""}${h.passive?" · indexfonds":""} · ${esc(h.date)}</li>`).join("")}</ul></div>`:""}${hl?`<ul>${hl}</ul>`:""}
+ <details><summary>Bewijs (${r.c.length}) · cijfers · headlines · score-opbouw</summary>${fundBlock(r.fu)}${cats}${res?`<ul class="risk">${res}</ul>`:""}${r.hold.length?`<div class="cat"><b>Grote aandeelhouders (≥5%, 120d)</b><ul>${r.hold.map(h=>`<li class="${h.kind==="exit"?"neg":""}">${esc(h.name)} · ${h.pct}%${h.delta!=null?` (${h.delta>0?"+":""}${h.delta})`:""} · ${h.activist?"13D activist":h.individual?"persoon":"13G"}${h.specialist?" · biotech-specialist":""}${h.passive?" · indexfonds":""} · ${esc(h.date)}</li>`).join("")}</ul></div>`:""}${hl?`<ul>${hl}</ul>`:""}
  <div class="src" style="margin-top:6px">Score: ${esc(parts)}</div>
  <div style="margin-top:6px"><a href="https://finance.yahoo.com/quote/${esc(r.t)}" target="_blank">Koers</a> · ${r.nl?`<a href="${esc(r.nl)}" target="_blank">Nieuws</a> · `:""}${r.cik?`<a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${r.cik}&type=&dateb=&owner=include&count=40" target="_blank">SEC-filings</a>`:""}</div></details></div>`}
+function extraChips(r){let h="";const f=r.fu;
+ if(f&&f.rev_yoy!=null)h+=`<span>omzet j/j <b class="${cls(f.rev_yoy)}">${pct(f.rev_yoy)}</b></span>`;
+ if(f&&f.margin!=null)h+=`<span>marge <b class="${cls(f.margin)}">${pct(f.margin)}</b></span>`;
+ if(r.pol&&r.pol.buyers&&r.pol.buyers.length)h+=`<span>politici <b class="pos">${r.pol.buyers.length} kopen</b></span>`;
+ if(r.md&&r.md.n)h+=`<span>media <b class="${r.md.n>=5?"neg":""}">${r.md.n}x</b></span>`;
+ return h}
+function fundBlock(f){if(!f)return"";const q=f.rev_quarters||[];const mx=Math.max(...q.map(x=>Math.abs(x.v)),1);
+ const bars=q.map(x=>`<div title="${esc(x.q)}: ${money(x.v)}" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:46px"><div style="height:${Math.max(2,Math.abs(x.v)/mx*46)}px;background:${x.v>=0?"#2b6cb0":"#c05656"};border-radius:2px"></div></div>`).join("");
+ const yrs=(f.rev_years||[]).map(y=>`${y.y}: ${money(y.v)}`).join(" · ");
+ return `<div class="cat"><b>Cijfers (SEC, t/m ${esc(f.last_q||"")})</b>
+ <div class="meta">${f.rev_yoy!=null?`<span>omzet j/j <b class="${cls(f.rev_yoy)}">${pct(f.rev_yoy)}</b> (vorig kw ${pct(f.rev_yoy_prev)})</span>`:""}${f.rev_fy_growth!=null?`<span>omzet boekjaar <b class="${cls(f.rev_fy_growth)}">${pct(f.rev_fy_growth)}</b></span>`:""}${f.margin!=null?`<span>nettomarge <b>${pct(f.margin)}</b>${f.margin_prev!=null?` (was ${pct(f.margin_prev)})`:""}</span>`:""}${f.fcf_margin!=null?`<span>FCF-marge <b class="${cls(f.fcf_margin)}">${pct(f.fcf_margin)}</b></span>`:""}${f.dilution!=null?`<span>aandelen j/j <b class="${f.dilution>0.05?"neg":""}">${pct(f.dilution)}</b></span>`:""}</div>
+ ${q.length?`<div style="display:flex;gap:3px;align-items:flex-end;margin-top:8px;max-width:360px">${bars}</div><div class="src">omzet per kwartaal (laatste ${q.length})</div>`:""}
+ ${yrs?`<div class="src">Jaaromzet: ${esc(yrs)}</div>`:""}</div>`}
+function insCard(r){const o=r.oi;
+ return `<div class="card"><div class="top"><div class="sc ${r.tier}">${r.s}</div><div style="min-width:0;flex:1"><div class="tk">${esc(r.t)}${o.cluster?'<span class="badge">cluster</span>':""}${o.ceo?'<span class="badge">CEO</span>':""}${o.cfo?'<span class="badge">CFO</span>':""}</div><div class="nm">${esc(r.n)} · ${esc(o.industry||"")}</div></div>${spark(r.sp)}</div>
+ <div class="meta"><span>insiders <b class="pos">${o.insiders}</b></span><span>bedrag <b class="pos">${money(o.value)}</b></span><span>laatste aankoop <b>${esc(o.date)}</b></span><span>mcap <b>${money(r.mcap)}</b></span><span>1m <b class="${cls(r.r1)}">${pct(r.r1)}</b></span><span>3m <b class="${cls(r.r3)}">${pct(r.r3)}</b></span>${extraChips(r)}</div>
+ ${r.why.length?`<ul>${r.why.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:""}${r.risk.length?`<ul class="risk">${r.risk.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:""}
+ <details><summary>Cijfers · kopers · score-opbouw</summary>${fundBlock(r.fu)}${o.people.length?`<div class="cat"><b>CEO/CFO-aankopen</b><ul>${o.people.map((p,i)=>`<li>${esc(p)} · ${esc(o.titles[i]||"")}</li>`).join("")}</ul></div>`:""}
+ <div class="src" style="margin-top:6px">Score: ${esc(Object.entries(r.parts).map(([k,v])=>`${k} ${v>0?"+":""}${v}`).join(" · "))} · basis +20</div>
+ <div style="margin-top:6px"><a href="${esc(o.url)}" target="_blank">OpenInsider</a> · <a href="https://finance.yahoo.com/quote/${esc(r.t)}" target="_blank">Koers</a>${r.cik?` · <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${r.cik}&type=4&owner=include&count=40" target="_blank">Form 4 (SEC)</a>`:""}</div></details></div>`}
+function ins(){return (D.ins.length?D.ins.map(insCard).join(""):`<div class="empty">Geen insider-aankopen gevonden deze run.</div>`)+
+ `<div class="src">Insiders (bestuurders, CEO, CFO) die met eigen geld op de beurs kopen. Clusters (meerdere insiders tegelijk) en CEO/CFO-aankopen zijn volgens onderzoek de sterkste insider-signalen. Bron: OpenInsider / SEC Form 4. Verkopen worden genegeerd: insiders verkopen om veel redenen, kopen maar om één.</div>`}
+function pol(){if(!D.pol.length)return`<div class="empty">Geen recente transacties van politici.</div>`;
+ const agg={};D.pol.filter(t=>t.type==="buy"&&!t.option).forEach(t=>{(agg[t.ticker]=agg[t.ticker]||new Set()).add(t.member)});
+ const top=Object.entries(agg).sort((a,b)=>b[1].size-a[1].size).slice(0,15);
+ const fol=D.follow.map(x=>x.toLowerCase());
+ return `<div class="card"><b>Meest gekocht door politici</b><div class="meta">${top.map(([t,s])=>`<span><b>${esc(t)}</b> ${s.size} ${s.size>1?"leden":"lid"}</span>`).join("")}</div></div>
+ <div class="card">${D.pol.slice(0,250).map(t=>`<div class="al"><div class="d">gemeld ${esc(t.filed)} · handel ${esc(t.traded)}${t.owner!=="self"?` · ${t.owner==="SP"?"partner":t.owner==="JT"?"gezamenlijk":"kind"}`:""}</div>
+ <b class="${t.type==="buy"?"pos":"neg"}">${t.type==="buy"?"KOOP":t.type==="sell"?(t.partial?"VERKOOP (deels)":"VERKOOP"):"RUIL"}</b> <b>${esc(t.ticker)}</b>${t.option?' <span class="badge">opties</span>':""} · ${esc(t.amount)}<br>
+ <span class="${fol.some(f=>t.member.toLowerCase().includes(f))?"pos":""}">${esc(t.member)}</span> <span class="src">(${esc(t.district)}) · ${esc(t.asset)}</span> · <a href="${esc(t.url)}" target="_blank">PDF</a></div>`).join("")}</div>
+ <div class="src">Bron: officiële meldingen van het Amerikaanse Huis van Afgevaardigden (STOCK Act). Leden mogen tot 45 dagen na de transactie melden en bedragen zijn ranges: dit is een vertraagd signaal. Senaat: niet beschikbaar (blokkeert automatische toegang). Pushmelding bij nieuwe transacties van: ${esc(D.follow.join(", ")||"–")} (config.json → politicians_follow).</div>`}
+function med(){const by=Object.entries(D.med.by).sort((a,b)=>b[1].sources.length-a[1].sources.length||b[1].n-a[1].n);
+ return `<div class="card"><b>Waar praat de media over? (laatste 14 dagen)</b><div class="meta">${by.slice(0,30).map(([t,e])=>`<span><b>${esc(t)}</b> ${e.n}x · ${e.sources.length} bron${e.sources.length>1?"nen":""}</span>`).join("")||"–"}</div>
+ <div class="src" style="margin-top:6px">Let op: veel media-aandacht betekent meestal dat het publiek al mee is. Op de radar kost het daarom punten. In <b>Resultaten</b> zie je na een paar maanden of de media volgen had gewerkt.</div></div>
+ <div class="card">${D.med.items.map(i=>`<div class="al"><div class="d">${esc(i.date)} · ${esc(i.source)}</div><a href="${esc(i.url)}" target="_blank">${esc(i.title)}</a><br>${i.tickers.map(t=>`<span class="badge">${esc(t)}</span>`).join("")}</div>`).join("")||'<div class="empty">Geen vermeldingen.</div>'}</div>
+ <div class="src">Bronnen: ${esc(D.med.feeds.join(" · "))}. Toevoegen: config.json → radar → media → "Naam": "RSS-url" (YouTube: https://www.youtube.com/feeds/videos.xml?channel_id=UC…).</div>`}
+function res(){const S=D.track.summary;const cell=x=>x?`<b class="${cls(x.avg)}">${pct(x.avg)}</b><br><span class="src">${(x.hit*100).toFixed(0)}% wint · n=${x.n}</span>`:'<span class="src">–</span>';
+ const sig=[...D.track.signals].reverse().slice(0,120);
+ return `<div class="card"><b>Werkt het? Rendement t.o.v. S&amp;P 500 (SPY)</b>
+ <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:13px"><tr style="color:var(--mu);text-align:left"><th>Signaal</th><th>nu</th><th>1 mnd</th><th>3 mnd</th><th>6 mnd</th></tr>
+ ${S.map(r=>`<tr style="border-top:1px solid var(--line)"><td>${esc(r.label)}<br><span class="src">${r.n} signalen</span></td><td>${cell(r.now)}</td><td>${cell(r.r1m)}</td><td>${cell(r.r3m)}</td><td>${cell(r.r6m)}</td></tr>`).join("")}</table>
+ <div class="src" style="margin-top:8px">Elk signaal wordt bewaard met de koers van die dag. Na 1, 3 en 6 maanden wordt het rendement vastgezet, min wat de S&amp;P 500 in dezelfde periode deed. "% wint" = deel van de signalen dat de index versloeg. Pas na 30+ signalen per soort zegt dit echt iets.</div></div>
+ <div class="card"><b>Laatste signalen</b>${sig.map(s=>`<div class="al"><div class="d">${esc(s.d)} · ${esc((S.find(x=>x.kind===s.k)||{}).label||s.k)}</div><a href="#" onclick="jump('${esc(s.t)}');return false"><b>${esc(s.t)}</b></a> ${s.s!=null?`· score ${s.s} `:""}· ${esc(s.n||"")} · ${s.xnow!=null?`t.o.v. SPY <b class="${cls(s.xnow)}">${pct(s.xnow)}</b>`:'<span class="src">nog geen koers</span>'}</div>`).join("")||'<div class="empty">Nog geen signalen: de eerste verschijnen na de volgende run.</div>'}</div>`}
 function radar(){const rows=D.rows.filter(r=>r.c.length&&match(r));return rows.length?rows.map(card).join(""):`<div class="empty">Geen kandidaten met deze filters.</div>`}
 function cal(){const ev=[];D.rows.filter(match).forEach(r=>r.c.forEach(c=>{if(c.a)ev.push({r,c})}));
  ev.sort((x,y)=>x.c.a.localeCompare(y.c.a));let m="",h="";
@@ -142,6 +212,11 @@ function info(){const s=D.stats;return `<div class="card"><h3 style="margin-top:
 <li><b>Koers & insiders</b>: is het aandeel al opgelopen? Kopen insiders met eigen geld (Form 4)?</li>
 <li><b>Bekende beleggers (13F)</b>: elk kwartaal de volledige portefeuille van o.a. Stan Druckenmiller (Duquesne). Nieuwe of bijgekochte positie in een radar-kandidaat = extra punten; verkopen of puts = minpunten. Push zodra een nieuwe 13F verschijnt. Uit te breiden in config.json → radar → gurus.</li>
 <li><b>Grote beleggers</b>: nieuwe of groeiende belangen ≥5% (Schedule 13G/13D). Extra gewicht voor activisten (13D) en biotech-specialisten (RA Capital, Baker Bros, Perceptive, Deerfield, RTW …); afbouw telt negatief.</li>
+<li><b>Insiders, marktbreed</b> (tab Insiders): clusters van insider-aankopen en CEO/CFO-aankopen ≥ $100k, met eigen score (insiders + cijfers + koers + andere smart money).</li>
+<li><b>Politici</b> (tab Politici): aandelentransacties van leden van het Amerikaanse Huis, o.a. Nancy Pelosi.</li>
+<li><b>Cijfers per kwartaal en jaar</b> (SEC XBRL): omzetgroei (versnelt of vertraagt), winstgevendheid, vrije kasstroom en verwatering tellen mee in de score.</li>
+<li><b>Media</b> (tab Media): YouTube (o.a. Stijn Bynens, CNBC), podcasts (De Beursvoyeurs, Thomas Guenter, Goldman Sachs Exchanges) en CNBC. Veel aandacht kost punten (publiek is al mee).</li>
+<li><b>Resultaten</b>: elk signaal wordt bijgehouden en na 1/3/6 maanden vergeleken met de S&amp;P 500.</li>
 ${s.ai?"<li><b>Claude</b> leest het bewijs van de top-kandidaten en schrijft een korte thesis + inschatting of het al ingeprijsd is.</li>":"<li><i>Optioneel:</i> zet een ANTHROPIC_API_KEY secret om Claude per top-kandidaat een thesis te laten schrijven.</li>"}</ul>
 <h3>Score (0-100)</h3><ul><li><b>catalyst</b>: soort event × timing (sweet spot: 2 weken – 4 maanden ervoor)</li><li><b>size</b>: small/mid caps bewegen het hardst op één event</li><li><b>priced</b>: nog niet gestegen in 3 maanden = publiek nog niet ingespeeld</li><li><b>attention</b>: weinig headlines = onder de radar</li><li><b>insiders</b>, <b>holders</b> (grote beleggers), <b>gurus</b> (13F) en <b>stack</b> (meerdere catalysts)</li></ul>
 <p><b style="color:#2ecc8f">Hot</b> ≥ 72 · <b>Radar</b> ≥ 55 · push-alert vanaf ${D.alertMin} (+ aftelling 14 en 3 dagen voor een exacte datum).</p>
@@ -158,7 +233,7 @@ function gurus(){if(!D.gurus.length)return`<div class="empty">Geen 13F-data. Voe
 function jump(t){tab="radar";$("#q").value=t;draw()}
 function draw(){document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
  $("#flt").style.display=(tab==="radar"||tab==="cal")?"flex":"none";
- $("#out").innerHTML=({radar,cal,alerts,watch,info,gurus})[tab]()+`<div class="foot">Bijgewerkt ${esc(D.generated.replace("T"," "))} UTC · geen beleggingsadvies</div>`}
+ $("#out").innerHTML=({radar,cal,alerts,watch,info,gurus,ins,pol,med,res})[tab]()+`<div class="foot">Bijgewerkt ${esc(D.generated.replace("T"," "))} UTC · geen beleggingsadvies</div>`}
 $("#gen").textContent=D.rows.filter(r=>r.tier==="Hot").length+" hot · "+D.rows.filter(r=>r.c.length).length+" op de radar";
 $("#tabs").onclick=e=>{if(e.target.dataset.t){tab=e.target.dataset.t;draw()}};
 $("#flt").onclick=e=>{const g=e.target.dataset.g,f=e.target.dataset.f;if(!g&&!f)return;const s=g?groups:flags,k=g||f;s.has(k)?s.delete(k):s.add(k);e.target.classList.toggle("on");draw()};

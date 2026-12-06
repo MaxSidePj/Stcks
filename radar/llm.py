@@ -44,6 +44,10 @@ def _payload(c: dict) -> dict:
         "insider_aankopen_usd_90d": (c.get("insiders") or {}).get("value"),
         "grote_aandeelhouders_120d": (c.get("holders") or {}).get("events", []),
         "bekende_beleggers_13f": c.get("gurus") or [],
+        "cijfers": {k: v for k, v in (c.get("fund") or {}).items() if k != "rev_quarters"},
+        "insider_aankopen_marktbreed": c.get("oi"),
+        "politici": c.get("pol"),
+        "media_vermeldingen": c.get("media"),
     }
 
 

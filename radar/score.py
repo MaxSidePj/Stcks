@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from radar import dates
+from radar import dates, fundamentals
 from radar.catalysts import KINDS, WEIGHT
 
 BINARY = {"fda", "adcom", "readout", "trial", "eu"}
@@ -124,6 +124,8 @@ def score(cand: dict, today: date) -> dict:
 
     gp = 0
     for g in cand.get("gurus") or []:
+        if g.get("score") is False:
+            continue                    # shown on the card, not scored (e.g. Goldman Sachs: mostly client flows)
         q = f"Q{(int(g['period'][5:7]) - 1) // 3 + 1} {g['period'][:4]}"
         who = g["guru"].split(" (")[0]
         if g["pc"] == "Put":
@@ -142,6 +144,35 @@ def score(cand: dict, today: date) -> dict:
     if cand.get("gurus"):
         parts["gurus"] = max(-5, min(8, gp))
 
+    oi = cand.get("oi")                 # market-wide insider buying (OpenInsider): clusters / CEO-CFO purchases
+    if oi:
+        boost = 12 if oi["strength"] >= 8 else 10 if oi["strength"] >= 5 else 6 if oi["strength"] >= 3 else 0
+        if boost > parts["insiders"]:
+            parts["insiders"] = boost
+            who = "CEO" if oi.get("ceo") else "CFO" if oi.get("cfo") else f"{oi['insiders']} insiders"
+            why.append(f"{'Cluster buy: ' if oi['insiders'] >= 2 else ''}{who} kocht(en) ${oi['value'] / 1e3:,.0f}k "
+                       f"eigen aandelen ({oi['date']})")
+
+    pol = cand.get("pol")               # US House members (STOCK Act)
+    if pol:
+        pp = min(6, 3 * len(pol["buyers"])) - min(4, 2 * len(pol["sellers"]))
+        parts["politicians"] = pp
+        if pol["buyers"]:
+            why.append(f"Politici kochten: {', '.join(pol['buyers'][:3])}")
+        if pol["sellers"]:
+            risks.append(f"Politici verkochten: {', '.join(pol['sellers'][:3])}")
+
+    fp, fwhy, frisk = fundamentals.points(cand.get("fund") or {})
+    if cand.get("fund"):
+        parts["fund"] = fp
+        why += fwhy
+        risks += frisk
+
+    md = cand.get("media")              # contrarian: loud media attention = the public is already in
+    if md and (md["n"] >= 5 or len(md["sources"]) >= 3):
+        parts["hype"] = -4
+        risks.append(f"Veel media-aandacht ({md['n']} vermeldingen in {', '.join(md['sources'][:3])}): publiek is al mee")
+
     if top["kind"] in BINARY:
         risks.append("Binair event: bij slecht nieuws kan de koers 30-70% dalen")
     total = max(0, min(100, round(sum(parts.values()))))
@@ -152,3 +183,64 @@ def score(cand: dict, today: date) -> dict:
 def prelim(cats: list[dict], today: date) -> float:
     pts = sorted((catalyst_points(c, today) for c in cats), reverse=True)
     return pts[0] + min(10, 4 * (len({c["kind"] for c in cats}) - 1))
+
+
+def insider_score(c: dict) -> dict:
+    """0-100 for a market-wide insider buy WITHOUT a catalyst: is this a stock worth researching now?
+
+      insiders  - cluster size, money, CEO/CFO, % added to their stake (0-40)
+      fund      - revenue growth/acceleration, profitability, dilution (x2: -16..+20)
+      priced    - has not run up yet (-10..+10)
+      size      - small/mid caps react most to insider conviction (-5..+10)
+      smart     - politicians / scored 13F investors also buying (-5..+10)
+      hype      - lots of media attention = late (-5..0)
+    """
+    oi, why, risks, parts = c["oi"], [], [], {}
+    parts["insiders"] = oi["strength"] * 4
+    who = []
+    if oi.get("ceo"):
+        who.append("CEO")
+    if oi.get("cfo"):
+        who.append("CFO")
+    why.append(f"{oi['insiders']} insider{'s' if oi['insiders'] != 1 else ''}{' (' + '/'.join(who) + ')' if who else ''} "
+               f"kocht(en) ${oi['value'] / 1e3:,.0f}k op de beurs · {oi['date']}"
+               + (f" · belang +{oi['delta_own']:.0f}%" if oi["delta_own"] >= 5 else ""))
+    fp, fwhy, frisk = fundamentals.points(c.get("fund") or {})
+    parts["fund"] = fp * 2
+    why += fwhy
+    risks += frisk
+    if not c.get("fund"):
+        risks.append("Geen SEC-cijfers gevonden (buitenlands of nieuw bedrijf)")
+    r3 = (c.get("px") or {}).get("r3m")
+    if r3 is not None:
+        parts["priced"] = 10 if r3 < -0.15 else 6 if r3 < 0.10 else 0 if r3 < 0.40 else -10
+        if r3 >= 0.40:
+            risks.append(f"Al {r3:+.0%} gestegen in 3 maanden")
+        elif r3 < -0.15:
+            why.append(f"Koers {r3:+.0%} in 3m: insiders kopen de dip")
+    mcap = c.get("mcap")
+    if mcap is not None:
+        parts["size"] = 6 if mcap < 3e8 else 10 if mcap < 1e10 else 4 if mcap < 1e11 else -5
+        if mcap < 3e8:
+            risks.append("Microcap: weinig liquide en volatiel")
+    smart = 0
+    pol = c.get("pol")
+    if pol and pol["buyers"]:
+        smart += min(6, 3 * len(pol["buyers"]))
+        why.append(f"Ook politici kochten: {', '.join(pol['buyers'][:3])}")
+    for g in c.get("gurus") or []:
+        if g.get("score") is False or g["pc"]:
+            continue
+        if g["change"] in ("new", "added"):
+            smart += 4
+            why.append(f"{g['guru'].split(' (')[0]}: {'nieuwe positie' if g['change'] == 'new' else 'bijgekocht'} (13F)")
+        elif g["change"] in ("sold", "reduced"):
+            smart -= 2
+    parts["smart"] = max(-5, min(10, smart))
+    md = c.get("media")
+    if md and (md["n"] >= 5 or len(md["sources"]) >= 3):
+        parts["hype"] = -5
+        risks.append(f"Veel media-aandacht ({md['n']}x): publiek is al mee")
+    total = max(0, min(100, round(sum(parts.values()) + 20)))   # +20 base: a real insider buy is itself a reason to look
+    return {**c, "score": total, "parts": {k: round(v, 1) for k, v in parts.items()}, "why": why, "risks": risks,
+            "tier": "Hot" if total >= 72 else "Radar" if total >= 55 else "Watch"}
