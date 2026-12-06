@@ -103,5 +103,39 @@ class Scoring(unittest.TestCase):
         self.assertTrue(any("Binair" in r for r in quiet["risks"]))
 
 
+class Holders(unittest.TestCase):
+    def test_events(self):
+        rows = [  # newest first
+            {"name": "RA Capital Management", "pct": 9.1, "filer": "1", "form": "SCHEDULE 13G/A", "date": "2026-11-20"},
+            {"name": "Vanguard Group", "pct": 8.0, "filer": "2", "form": "SCHEDULE 13G/A", "date": "2026-11-10"},
+            {"name": "Elliott", "pct": 6.2, "filer": "3", "form": "SCHEDULE 13D", "date": "2026-10-01"},
+            {"name": "Baker Bros", "pct": 3.1, "filer": "4", "form": "SCHEDULE 13G/A", "date": "2026-09-01"},
+            {"name": "RA Capital Management", "pct": 5.4, "filer": "1", "form": "SCHEDULE 13G", "date": "2026-05-01"},
+            {"name": "Vanguard Group", "pct": 7.9, "filer": "2", "form": "SCHEDULE 13G/A", "date": "2026-02-01"},
+        ]
+        ev = {e["name"]: e for e in sec.holder_events(rows, "2026-08-08")}
+        self.assertEqual(ev["RA Capital Management"]["kind"], "up")
+        self.assertTrue(ev["RA Capital Management"]["specialist"])
+        self.assertNotIn("Vanguard Group", ev)            # +0.1pt = routine re-filing
+        self.assertTrue(ev["Elliott"]["activist"])
+        self.assertEqual(ev["Baker Bros"]["kind"], "exit")
+        c = {"ticker": "X", "name": "X", "holders": {"events": list(ev.values())},
+             "catalysts": [{"kind": "fda", "source": "SEC 8-K", "evidence": "e", "url": "u", "seen": "2026-11-30",
+                            "window": {"start": "2027-02-01", "end": "2027-02-01", "exact": True, "text": "x"}}]}
+        res = score.score(c, TODAY)
+        self.assertEqual(res["parts"]["holders"], 10)     # 8 activist + 6 specialist - 3 exit, capped at 10
+        self.assertTrue(any("bouwt af" in r for r in res["risks"]))
+
+    def test_individual_13d_and_index_funds(self):
+        rows = [{"name": "Founder CEO", "pct": 6.0, "filer": "9", "form": "SCHEDULE 13D", "date": "2026-11-01", "person": "IN"},
+                {"name": "BlackRock, Inc.", "pct": 7.0, "filer": "8", "form": "SCHEDULE 13G", "date": "2026-11-02"}]
+        ev = sec.holder_events(rows, "2026-08-08")
+        self.assertFalse(ev[0]["activist"])
+        c = {"ticker": "X", "name": "X", "holders": {"events": ev},
+             "catalysts": [{"kind": "fda", "source": "SEC 8-K", "evidence": "e", "url": "u", "seen": "2026-11-30",
+                            "window": {"start": "2027-02-01", "end": "2027-02-01", "exact": True, "text": "x"}}]}
+        self.assertEqual(score.score(c, TODAY)["parts"]["holders"], 3)  # founder +3, BlackRock 0
+
+
 if __name__ == "__main__":
     unittest.main()
