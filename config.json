@@ -2,7 +2,10 @@
   "radar": {
     "alert_min_score": 65,
     "max_mcap_alert": 50000000000,
-    "countdown_days": [14, 3],
+    "countdown_days": [
+      14,
+      3
+    ],
     "lookback_days": 45,
     "horizon_days": 450,
     "enrich_top": 45,
@@ -10,7 +13,37 @@
     "max_docs_per_run": 450,
     "show_top": 60,
     "gurus": {
-      "Stan Druckenmiller (Duquesne)": 1536411
+      "Stan Druckenmiller (Duquesne)": 1536411,
+      "Warren Buffett (Berkshire Hathaway)": 1067983,
+      "David Tepper (Appaloosa)": 1656456,
+      "Seth Klarman (Baupost)": 1061768,
+      "Dan Loeb (Third Point)": 1040273,
+      "Chase Coleman (Tiger Global)": 1167483,
+      "Philippe Laffont (Coatue)": 1135730,
+      "Cathie Wood (ARK Invest)": 1697748,
+      "Goldman Sachs": {
+        "cik": 886982,
+        "score": false
+      }
+    },
+    "insider_list_top": 40,
+    "insider_alert_min": 80,
+    "politicians_follow": [
+      "Pelosi"
+    ],
+    "politicians_days": 60,
+    "media_days": 14,
+    "media": {
+      "Stijn Bynens (YouTube)": "https://www.youtube.com/feeds/videos.xml?channel_id=UCMQtBCNn1ywFqC0qMTZPj0Q",
+      "De Beursvoyeurs (De Tijd)": "https://www.omnycontent.com/d/playlist/5978613f-cd11-4352-8f26-adb900fa9a58/f3fec9de-1678-4e34-a845-ae54009967b8/8bdcde5b-ac01-4ec5-a7b3-ae54009a8aa4/podcast.rss",
+      "De Beurs van Tegenwoordig (De Tijd)": "https://www.omnycontent.com/d/playlist/5978613f-cd11-4352-8f26-adb900fa9a58/9893df4a-18c6-4482-bc64-ade800a0fa7b/96261bbe-434f-460d-85e6-ade800a0fa92/podcast.rss",
+      "Thomas Guenter Podcast": "https://anchor.fm/s/df697cd0/podcast/rss",
+      "Goldman Sachs Exchanges": "https://feeds.megaphone.fm/GLD9218176758",
+      "CNBC (YouTube)": "https://www.youtube.com/feeds/videos.xml?channel_id=UCvJJ_dzjViJCoLf5uKUTwoA",
+      "CNBC Television (YouTube)": "https://www.youtube.com/feeds/videos.xml?channel_id=UCrp_UI8XtuYfpiqluWLD7Lw",
+      "CNBC Markets": "https://www.cnbc.com/id/20910258/device/rss/rss.html",
+      "CNBC Investing": "https://www.cnbc.com/id/15839069/device/rss/rss.html",
+      "Goldman Sachs (YouTube)": "https://www.youtube.com/feeds/videos.xml?channel_id=UCyz6-taovlaOkPsPtK4KNEg"
     }
   },
   "revenue_growth_threshold": 0.1,
@@ -50,7 +83,22 @@
   "esef_companies_per_day": 200,
   "esef_request_limit": 50,
   "esef_seconds": 180,
-  "esef_countries": ["BE", "FR", "NL", "SE", "DE", "IT", "ES", "DK", "FI", "NO", "IE", "AT", "PT", "PL"],
+  "esef_countries": [
+    "BE",
+    "FR",
+    "NL",
+    "SE",
+    "DE",
+    "IT",
+    "ES",
+    "DK",
+    "FI",
+    "NO",
+    "IE",
+    "AT",
+    "PT",
+    "PL"
+  ],
   "discovery_currencies": [
     "USD",
     "CNY"

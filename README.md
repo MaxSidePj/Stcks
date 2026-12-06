@@ -17,12 +17,21 @@ mobiel dashboard op GitHub Pages.
 | **SEC Form 4** | Insiders die met eigen geld kopen | Overtuiging van mensen die het weten |
 | **SEC Schedule 13D/13G** | Nieuwe/groeiende belangen ≥5%: activisten, biotech-specialisten (RA Capital, Baker Bros, …) | Smart money bouwt posities op vóór events |
 | **SEC 13F** (kwartaal) | Volledige portefeuille van bekende beleggers, standaard **Stan Druckenmiller** (Duquesne): nieuw / bijgekocht / verkocht. Tab *Beleggers* + push bij elke nieuwe 13F | Meer beleggers volgen: `config.json` → `radar` → `gurus` → `"Naam": CIK` (CIK opzoeken op sec.gov/edgar/search) |
+| **OpenInsider** (SEC Form 4, marktbreed) | *Cluster buys* (meerdere insiders tegelijk) en CEO/CFO-aankopen ≥ $100k. Tab **Insiders** met een eigen score: insiders + cijfers + koers + andere smart money. Push vanaf `insider_alert_min` | Het "Finviz-insiders"-idee: de sterkste insider-signalen volgens onderzoek |
+| **SEC XBRL** (cijfers) | Omzet per kwartaal en jaar: groei j/j, versnelt of vertraagt, nettomarge, vrije kasstroom, verwatering. Telt mee in beide scores | Evolutie van de cijfers per kwartaal en jaar |
+| **US House (STOCK Act)** | Aandelentransacties van leden van het Huis, o.a. **Nancy Pelosi**. Tab **Politici** + push bij nieuwe meldingen van `politicians_follow` | Let op: tot 45 dagen vertraging. Senaat blokkeert automatische toegang |
+| **13F** (uitgebreid) | Buffett, Tepper, Klarman, Loeb, Coleman, Laffont, Cathie Wood, Druckenmiller. **Goldman Sachs** staat erbij maar telt niet mee in de score (`"score": false`), omdat het vooral om klantenstromen gaat | |
+| **Media (RSS)** | YouTube (Stijn Bynens, CNBC, Goldman Sachs), podcasts (De Beursvoyeurs, De Beurs van Tegenwoordig, Thomas Guenter, GS Exchanges), CNBC. Tab **Media** | Contrarian: veel aandacht kost punten. Aanpassen in `config.json` → `radar` → `media` |
+| **Track record** | Elk signaal (catalyst, insider, politicus, goeroe, media) wordt opgeslagen met de koers van die dag en na 1/3/6 maanden vergeleken met de S&P 500. Tab **Resultaten** | Zo zie je welke bron je écht beter maakt |
 | **Claude** *(optioneel)* | Leest het bewijs van de top 12 en schrijft een thesis + "al ingeprijsd?" + grootste risico | Filtert ruis en boilerplate |
+
+Alles hierboven draait gratis op GitHub Actions: geen betaalde API's nodig. Alleen de Claude-thesis gebruikt een (optionele) betaalde API-key.
 
 ## Score (0-100)
 
 `catalyst` (soort event × timing, sweet spot 2 weken – 4 maanden) + `size` (small/mid caps bewegen het meest)
-+ `priced` (nog niet gestegen) + `attention` (weinig headlines) + `insiders` + `stack` (meerdere catalysts).
++ `priced` (nog niet gestegen) + `attention` (weinig headlines) + `insiders` + `stack` (meerdere catalysts)
++ `fund` (omzetgroei/versnelling, winstgevendheid, verwatering) + `politicians` + `hype` (veel media = te laat).
 **Hot ≥ 72 · Radar ≥ 55.** Push vanaf `alert_min_score` (standaard 65) en een aftelling 14 en 3 dagen voor een exacte datum.
 
 ## Instellen
