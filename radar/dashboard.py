@@ -20,6 +20,7 @@ def _row(c: dict) -> dict:
         "n30": (c.get("news") or {}).get("n30"), "nl": (c.get("news") or {}).get("link"),
         "hl": [{"t": i["title"], "u": i["url"], "d": i["date"]} for i in (c.get("news") or {}).get("items", [])[:6]],
         "ins": (c.get("insiders") or {}).get("value") or 0,
+        "hold": (c.get("holders") or {}).get("events", []),
         "why": c.get("why", []), "risk": c.get("risks", []), "ai": c.get("ai"), "parts": c.get("parts", {}),
         "res": c.get("resolved", []),
         "c": [{"k": k["kind"], "g": GROUP[k["kind"]], "l": KINDS[k["kind"]], "wl": dates.label(k.get("window")),
@@ -52,7 +53,7 @@ nav button.on,.chip.on{background:#2b3c5c;border-color:#4a6491}
 main{padding:12px;max-width:900px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px}
 .top{display:flex;align-items:center;gap:10px}.sc{min-width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px}
-.Hot{background:rgba(255,93,93,.16);color:var(--hot)}.Radar{background:rgba(255,176,32,.15);color:var(--rad)}.Watch,.Geen{background:rgba(78,161,255,.13);color:var(--wat)}
+.Hot{background:rgba(46,204,143,.18);color:var(--pos)}.Radar{background:rgba(255,176,32,.15);color:var(--rad)}.Watch,.Geen{background:rgba(78,161,255,.13);color:var(--wat)}
 .tk{font-weight:700;font-size:17px}.nm{color:var(--mu);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev{margin-top:8px;font-weight:600}.ev small{font-weight:400;color:var(--mu)}
 .cd{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:10px;background:#24324a;font-size:12px;font-weight:600}
@@ -108,11 +109,11 @@ function card(r){
  const parts=Object.entries(r.parts).map(([k,v])=>`${k} ${v>0?"+":""}${v}`).join(" · ");
  return `<div class="card"><div class="top"><div class="sc ${r.tier.split(" ")[0]}">${r.s||"–"}</div><div style="min-width:0;flex:1"><div class="tk">${esc(r.t)}${r.w?'<span class="badge">watchlist</span>':""}</div><div class="nm">${esc(r.n)}</div></div>${spark(r.sp)}</div>
  ${ev}
- <div class="meta"><span>mcap <b>${money(r.mcap)}</b></span><span>1m <b class="${cls(r.r1)}">${pct(r.r1)}</b></span><span>3m <b class="${cls(r.r3)}">${pct(r.r3)}</b></span><span>van top <b>${pct(r.fh)}</b></span>${r.vr?`<span>volume <b>${r.vr.toFixed(1)}x</b></span>`:""}<span>nieuws 30d <b>${r.n30??"–"}</b></span>${r.ins?`<span>insiders <b class="pos">$${(r.ins/1e3).toFixed(0)}k</b></span>`:""}</div>
+ <div class="meta"><span>mcap <b>${money(r.mcap)}</b></span><span>1m <b class="${cls(r.r1)}">${pct(r.r1)}</b></span><span>3m <b class="${cls(r.r3)}">${pct(r.r3)}</b></span><span>van top <b>${pct(r.fh)}</b></span>${r.vr?`<span>volume <b>${r.vr.toFixed(1)}x</b></span>`:""}<span>nieuws 30d <b>${r.n30??"–"}</b></span>${r.hold.some(h=>h.kind!=="exit"&&!h.passive)?`<span>grote beleggers <b class="pos">${r.hold.filter(h=>h.kind!=="exit"&&!h.passive).length}</b></span>`:""}${r.ins?`<span>insiders <b class="pos">$${(r.ins/1e3).toFixed(0)}k</b></span>`:""}</div>
  ${r.why.length?`<ul>${r.why.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:""}
  ${r.risk.length?`<ul class="risk">${r.risk.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:""}
  ${ai}
- <details><summary>Bewijs (${r.c.length}) · headlines · score-opbouw</summary>${cats}${res?`<ul class="risk">${res}</ul>`:""}${hl?`<ul>${hl}</ul>`:""}
+ <details><summary>Bewijs (${r.c.length}) · headlines · score-opbouw</summary>${cats}${res?`<ul class="risk">${res}</ul>`:""}${r.hold.length?`<div class="cat"><b>Grote aandeelhouders (≥5%, 120d)</b><ul>${r.hold.map(h=>`<li class="${h.kind==="exit"?"neg":""}">${esc(h.name)} · ${h.pct}%${h.delta!=null?` (${h.delta>0?"+":""}${h.delta})`:""} · ${h.activist?"13D activist":h.individual?"persoon":"13G"}${h.specialist?" · biotech-specialist":""}${h.passive?" · indexfonds":""} · ${esc(h.date)}</li>`).join("")}</ul></div>`:""}${hl?`<ul>${hl}</ul>`:""}
  <div class="src" style="margin-top:6px">Score: ${esc(parts)}</div>
  <div style="margin-top:6px"><a href="https://finance.yahoo.com/quote/${esc(r.t)}" target="_blank">Koers</a> · ${r.nl?`<a href="${esc(r.nl)}" target="_blank">Nieuws</a> · `:""}${r.cik?`<a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${r.cik}&type=&dateb=&owner=include&count=40" target="_blank">SEC-filings</a>`:""}</div></details></div>`}
 function radar(){const rows=D.rows.filter(r=>r.c.length&&match(r));return rows.length?rows.map(card).join(""):`<div class="empty">Geen kandidaten met deze filters.</div>`}
@@ -129,9 +130,10 @@ function info(){const s=D.stats;return `<div class="card"><h3 style="margin-top:
 <li><b>ClinicalTrials.gov</b>: fase 3-studies van beursgenoteerde sponsors waarvan de primaire afronding net voorbij is of eraan komt → resultaten volgen meestal binnen 1-4 maanden.</li>
 <li><b>Google News</b>: marktbrede catalyst-headlines, plus per kandidaat hoeveel er al over geschreven wordt.</li>
 <li><b>Koers & insiders</b>: is het aandeel al opgelopen? Kopen insiders met eigen geld (Form 4)?</li>
+<li><b>Grote beleggers</b>: nieuwe of groeiende belangen ≥5% (Schedule 13G/13D). Extra gewicht voor activisten (13D) en biotech-specialisten (RA Capital, Baker Bros, Perceptive, Deerfield, RTW …); afbouw telt negatief.</li>
 ${s.ai?"<li><b>Claude</b> leest het bewijs van de top-kandidaten en schrijft een korte thesis + inschatting of het al ingeprijsd is.</li>":"<li><i>Optioneel:</i> zet een ANTHROPIC_API_KEY secret om Claude per top-kandidaat een thesis te laten schrijven.</li>"}</ul>
-<h3>Score (0-100)</h3><ul><li><b>catalyst</b>: soort event × timing (sweet spot: 2 weken – 4 maanden ervoor)</li><li><b>size</b>: small/mid caps bewegen het hardst op één event</li><li><b>priced</b>: nog niet gestegen in 3 maanden = publiek nog niet ingespeeld</li><li><b>attention</b>: weinig headlines = onder de radar</li><li><b>insiders</b> en <b>stack</b> (meerdere catalysts)</li></ul>
-<p><b>Hot</b> ≥ 72 · <b>Radar</b> ≥ 55 · push-alert vanaf ${D.alertMin} (+ aftelling 14 en 3 dagen voor een exacte datum).</p>
+<h3>Score (0-100)</h3><ul><li><b>catalyst</b>: soort event × timing (sweet spot: 2 weken – 4 maanden ervoor)</li><li><b>size</b>: small/mid caps bewegen het hardst op één event</li><li><b>priced</b>: nog niet gestegen in 3 maanden = publiek nog niet ingespeeld</li><li><b>attention</b>: weinig headlines = onder de radar</li><li><b>insiders</b>, <b>holders</b> (grote beleggers) en <b>stack</b> (meerdere catalysts)</li></ul>
+<p><b style="color:#2ecc8f">Hot</b> ≥ 72 · <b>Radar</b> ≥ 55 · push-alert vanaf ${D.alertMin} (+ aftelling 14 en 3 dagen voor een exacte datum).</p>
 <p style="color:#ffc78a">⚠ Binaire events (FDA, studieresultaten) kunnen ook 30-70% koersverlies geven. Dit is een onderzoekstool, geen beleggingsadvies — lees altijd de bron.</p>
 <p class="src">Laatste run: ${s.sec} SEC-hits, ${s.trials} studies, ${s.news} nieuws-hits, ${s.companies} bedrijven, ${s.seconds}s.</p>
 ${D.errors.length?`<details><summary>Waarschuwingen (${D.errors.length})</summary><ul>${D.errors.map(e=>`<li>${esc(e)}</li>`).join("")}</ul></details>`:""}</div>`}

@@ -1,6 +1,7 @@
 """SEC EDGAR: full-text search over fresh filings, document snippets, shares outstanding, insider buys."""
 from __future__ import annotations
 
+import html
 import json
 import re
 import urllib.parse
@@ -148,3 +149,78 @@ def insider_buys(cik: int, days: int = 90) -> dict:
             buyers.add(res["name"])
             total += res["buys"]
     return {"buyers": sorted(buyers), "value": total}
+
+
+# Healthcare specialist funds: when they build a 5%+ stake it is a strong "smart money" signal.
+SPECIALISTS = ("ra capital", "baker bros", "perceptive", "deerfield", "rtw invest", "venbio", "avoro", "orbimed",
+               "fairmount", "cormorant", "commodore capital", "biotechnology value", "bvf", "vivo capital", "ecor1",
+               "boxer capital", "suvretta", "logos global", "great point", "frazier", "vida ventures", "tcg crossover",
+               "paradigm biocapital", "janus henderson", "farallon", "redmile", "samsara", "soleus", "adage capital",
+               "rock springs", "casdin", "acuta", "nextech", "foresite", "decheng", "point72", "eventide", "polar capital")
+# index / passive giants: their 5% filings are mechanical and say nothing about an upcoming event
+PASSIVE = ("blackrock", "vanguard", "state street", "geode", "invesco", "dimensional", "northern trust", "schwab",
+           "fmr", "fidelity", "t. rowe", "capital research", "capital world", "wellington", "jpmorgan", "morgan stanley",
+           "goldman sachs", "ubs", "norges", "legal & general", "price associates")
+HOLDER_FORMS = {"SCHEDULE 13D", "SCHEDULE 13D/A", "SCHEDULE 13G", "SCHEDULE 13G/A"}  # structured XML (since Dec 2024)
+
+
+def _holder_doc(cik: int, accn: str) -> dict:
+    url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{accn.replace('-', '')}/primary_doc.xml"
+
+    def fetch():
+        x = net.sec_get(url).decode("utf-8", "replace")
+        name = re.search(r"<reportingPersonName>([^<]+)", x)
+        pcts = [float(p) for p in re.findall(r"<(?:classPercent|percentOfClass)>\s*([\d.]+)", x)]
+        filer = re.search(r"<filerCredentials>\s*<cik>(\d+)", x)
+        issuer = re.search(r"<issuerCik>\s*(\d+)", x, re.I)  # 13G: issuerCik, 13D: issuerCIK
+        ptype = re.search(r"<typeOfReportingPerson>\s*([A-Z]{2})", x)
+        return {"name": html.unescape(name[1].strip()) if name else "?", "pct": max(pcts) if pcts else None,
+                "filer": filer[1] if filer else accn[:10], "issuer": int(issuer[1]) if issuer else None,
+                "person": ptype[1] if ptype else ""}
+    return cache.get(f"radar:13dg4:{accn}", 24 * 365, fetch)
+
+
+def holder_events(rows: list[dict], since: str) -> list[dict]:
+    """rows: this company's 13D/13G filings, newest first -> one event per holder that really changed."""
+    events, seen = [], set()
+    for j, row in enumerate(rows):
+        if row["date"] < since or row["pct"] is None or row["name"] in seen:
+            continue
+        prev = next((p for p in rows[j + 1:] if p["filer"] == row["filer"] and p["pct"] is not None), None)
+        delta = row["pct"] - prev["pct"] if prev else None
+        if prev and abs(delta) < 0.5:
+            continue                                     # routine re-filing, no real change
+        seen.add(row["name"])
+        kind = "exit" if row["pct"] < 5 or (delta is not None and delta <= -1) else \
+            "new" if prev is None and not row["form"].endswith("/A") else "up" if (delta or 0) > 0 else "update"
+        low = row["name"].lower()
+        individual = row.get("person") == "IN"
+        events.append({"name": row["name"], "pct": row["pct"], "delta": round(delta, 1) if delta is not None else None,
+                       "kind": kind, "activist": "13D" in row["form"] and not individual, "individual": individual,
+                       "date": row["date"], "specialist": any(s in low for s in SPECIALISTS),
+                       "passive": any(s in low for s in PASSIVE)})
+    return events
+
+
+def big_holders(cik: int, days: int = 120) -> dict:
+    """New / growing / shrinking 5%+ holders (Schedule 13D = activist intent, 13G = passive) in the last `days`."""
+    try:
+        sub = cache.get(f"radar:sub:{cik}", 12,
+                        lambda: json.loads(net.sec_get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json")))
+    except Exception:
+        return {"events": []}
+    r = sub.get("filings", {}).get("recent", {})
+    year_ago = (date.today() - timedelta(days=365)).isoformat()
+    rows = []
+    for i, form in enumerate(r.get("form", [])):
+        if r["filingDate"][i] < year_ago or len(rows) >= 14:
+            break
+        if form in HOLDER_FORMS:
+            try:
+                d = _holder_doc(cik, r["accessionNumber"][i])
+            except Exception:
+                continue
+            if d.get("issuer") not in (None, cik):
+                continue  # a stake this company holds in ANOTHER company
+            rows.append({**d, "form": form, "date": r["filingDate"][i]})
+    return {"events": holder_events(rows, (date.today() - timedelta(days=days)).isoformat())}

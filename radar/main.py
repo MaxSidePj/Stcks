@@ -149,6 +149,7 @@ def main():
         c["news"] = news.company(c["name"], c["ticker"])
         if c.get("cik") and i < cfg["insider_top"]:
             c["insiders"] = sec.insider_buys(c["cik"])
+            c["holders"] = sec.big_holders(c["cik"])
         keep = []
         for k in c["catalysts"]:
             hit = news.resolved(k["kind"], k.get("seen"), c["news"]["items"])

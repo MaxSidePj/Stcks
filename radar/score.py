@@ -105,6 +105,23 @@ def score(cand: dict, today: date) -> dict:
     if ins >= 25_000:
         why.append(f"Insiders kochten ${ins / 1e3:,.0f}k op de beurs (90d)")
 
+    hp = 0
+    for e in (cand.get("holders") or {}).get("events", []):
+        who = f"{e['name'][:40]} ({e['pct']:.1f}%)"
+        if e["kind"] == "exit":
+            hp -= 3 if e["specialist"] else 1
+            risks.append(f"Grote belegger bouwt af: {who}")
+        elif e["activist"] and e["kind"] in ("new", "up"):
+            hp += 8
+            why.append(f"Activist / strategisch belang (13D): {who}")
+        elif e.get("passive") and e["kind"] in ("new", "up"):
+            continue  # index funds buy mechanically: shown on the card, not scored
+        elif e["kind"] in ("new", "up"):
+            hp += 6 if e["specialist"] else 3
+            why.append(f"{'Biotech-specialist' if e['specialist'] else 'Insider/oprichter' if e.get('individual') else 'Grote belegger'} "
+                       f"{'stapt in' if e['kind'] == 'new' else 'bouwt bij'}: {who}")
+    parts["holders"] = max(-5, min(10, hp))
+
     if top["kind"] in BINARY:
         risks.append("Binair event: bij slecht nieuws kan de koers 30-70% dalen")
     total = max(0, min(100, round(sum(parts.values()))))
