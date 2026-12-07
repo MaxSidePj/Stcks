@@ -193,3 +193,84 @@ class Pinned(unittest.TestCase):
         collect, display = analysts.people_sets(CFG, store(rows))
         self.assertTrue(collect["Jane Doe"]["auto"])
         self.assertEqual(collect["Jane Doe"]["firms"], ["Wedbush"])
+
+
+def _series(start, n, step):
+    """n weekdays of closes starting at 100, multiplied by (1+step) per day."""
+    from datetime import timedelta
+    d, out, p = date.fromisoformat(start), {"d": [], "c": []}, 100.0
+    while len(out["d"]) < n:
+        if d.weekday() < 5:
+            out["d"].append(d.isoformat()); out["c"].append(round(p, 4)); p *= 1 + step
+        d += timedelta(days=1)
+    return out
+
+
+class Portfolio(unittest.TestCase):
+    up = _series("2025-01-01", 300, 0.002)          # steadily rising stock
+    spy = _series("2025-01-01", 300, 0.0)            # flat index
+
+    def test_buy_on_rising_stock_makes_money(self):
+        rows = [{"d": "2025-01-01", "t": "AAA", "code": "B"}]
+        pf = analysts.portfolio(rows, {"AAA": self.up}, self.spy, TODAY)
+        self.assertGreater(pf["tot"], 0.3)           # held for 12 months, then the call expires (cash)
+        self.assertAlmostEqual(pf["btot"], 0.0)
+        self.assertGreater(pf["annx"], 0)
+        self.assertEqual(len(pf["o"]), len(pf["v"]))
+
+    def test_sell_is_a_short_and_hold_is_cash(self):
+        pf = analysts.portfolio([{"d": "2025-01-01", "t": "AAA", "code": "S"}], {"AAA": self.up}, self.spy, TODAY)
+        self.assertLess(pf["tot"], 0)
+        pf = analysts.portfolio([{"d": "2025-01-01", "t": "AAA", "code": "H"}], {"AAA": self.up}, self.spy, TODAY)
+        self.assertEqual(pf["tot"], 0)
+
+    def test_switch_from_buy_to_sell(self):
+        down = {"d": self.up["d"], "c": self.up["c"][:150] + [self.up["c"][149] * (0.998 ** i) for i in range(1, 151)]}
+        rows = [{"d": "2025-01-01", "t": "AAA", "code": "B"}, {"d": down["d"][150], "t": "AAA", "code": "S"}]
+        pf = analysts.portfolio(rows, {"AAA": down}, self.spy, TODAY)
+        self.assertGreater(pf["tot"], 0.5)           # right both ways
+
+
+class MoreData(unittest.TestCase):
+    def test_backfill_includes_discovery_sweeps(self):
+        s = store([])
+        col = analysts.Collector(CFG, s, analysts.Matcher({**TMAP, "AAPL": {"name": "APPLE INC"}}, {}, {}), {}, TODAY,
+                                 lambda m: None)
+        seen = []
+        col._news = lambda q, w, ttl: seen.append(q) or []
+        col.cfg = {**CFG, "analyst_backfill_per_run": 100000}
+        col.news_backfill()
+        self.assertTrue(any(q.startswith('site:tipranks.com') and "after:" in q for q in seen))
+        self.assertTrue(any(q.startswith("AAPL analyst") for q in seen))
+        self.assertIn("AAPL", col.stocks())
+
+
+class EarlySignals(unittest.TestCase):
+    leaders = [{"a": "Top One", "score": 80}, {"a": "Top Two", "score": 70}, {"a": "Weak", "score": 30},
+               {"a": "Pinned Guy", "score": None, "pin": True}]
+
+    def test_top_analysts(self):
+        top = analysts.top_analysts(self.leaders, {**CFG, "analyst_top_n": 2})
+        self.assertEqual(set(top), {"Top One", "Top Two", "Pinned Guy"})
+        self.assertEqual(top["Top One"], 0.8)
+
+    def test_bullish(self):
+        self.assertTrue(analysts.bullish({"r": "B", "act": "up"}))
+        self.assertTrue(analysts.bullish({"code": "SB", "act": "main"}))
+        self.assertFalse(analysts.bullish({"r": "B", "act": "main"}))      # a plain reiteration is not news
+        self.assertFalse(analysts.bullish({"r": "S", "act": "init"}))
+
+    def test_cluster_and_new_top_call(self):
+        top = {"Top One": 0.8, "Top Two": 0.7}
+        r1, r2, r3 = {}, {}, {}
+        pairs = [(r1, "Top One", "name"), (r2, "Top Two", "name"), (r3, "Weak", "name")]
+        rows = [{"d": "2026-11-30", "t": "AAA", "a": "Top One", "f": "Citi", "code": "B", "act": "main", "pta": 120},
+                {"d": "2026-12-06", "t": "AAA", "a": "Top Two", "f": "UBS", "code": "SB", "r": "SB", "act": "up", "pta": 140},
+                {"d": "2026-12-06", "t": "AAA", "a": "Weak", "f": "BofA", "code": "B", "r": "B", "act": "up"}]
+        e = analysts.early_signals(rows, {id(r2), id(r3)}, pairs, top, TODAY, {"AAA": 100.0}, set())
+        self.assertEqual([x["a"] for x in e["top"]], ["Top Two"])         # the weak analyst is not a top signal
+        self.assertEqual(e["clusters"][0]["t"], "AAA")
+        self.assertEqual(e["clusters"][0]["n"], 2)
+        self.assertAlmostEqual(e["clusters"][0]["up"], 0.3)
+        e = analysts.early_signals(rows, set(), pairs, top, TODAY, {"AAA": 100.0}, set())
+        self.assertEqual(e["clusters"], [])                                 # nothing new this run: no push
