@@ -5,7 +5,11 @@ Sources (all optional except Google News, none paid):
   * per followed/pinned analyst (with and without firm: "Mark Miller Sticks to His Buy Rating for Agilysys (AGYS)"),
   * market-wide ("price target raised", "upgraded to strong buy", "top pick", "conviction list", ...),
   * per research firm (all ~55 firms in FIRMS), and per (firm, ticker) that a followed analyst covers,
-  * history: after:/before: windows going back `analyst_backfill_years`, newest first, a batch per run.
+  * per site that writes one headline per analyst call (TipRanks, TheFly, MarketBeat, Benzinga, ...): this is how
+    analysts that nobody told us about are discovered,
+  * per popular / often-rated stock ("NVDA price target"), rotating,
+  * history: after:/before: windows going back `analyst_backfill_years`, newest first, a batch per run
+    (per analyst, per (firm, stock), the site sweeps per month and the popular stocks per quarter).
   Cached searches are free; only real requests count against `analyst_news_per_run`.
 - Financial Modeling Prep (free key in secret FMP_API_KEY): price-target news *with analyst names*, firm grade history,
   and the market-wide "latest" feeds.
@@ -21,7 +25,9 @@ Measured here, not copied:
 - direction: price on the rating day vs 12 months later (or today), in the rating's direction, and vs SPY;
 - Strong Buy / Strong Sell calls separately (the conviction calls);
 - price targets: implied upside on the day, whether the target was reached within 12 months and how fast,
-  and how far off it was after 12 months. Targets are corrected for stock splits.
+  and how far off it was after 12 months. Targets are corrected for stock splits;
+- a follow-the-signals portfolio per analyst: equal weight in every current call (long on Buy, short on Sell, Hold =
+  cash, a call expires after 12 months), compared with simply holding the S&P 500.
 """
 from __future__ import annotations
 
@@ -70,16 +76,21 @@ DEFAULTS = {
     "analysts": DEFAULT_ANALYSTS,
     "analysts_pinned": [],               # names always shown on top (and followed), e.g. ["Jane Doe (Wedbush)"]
     "analyst_backfill_years": 5,         # how far back to search headlines
-    "analyst_backfill_per_run": 150,     # historical Google News windows per run (then they are marked done)
-    "analyst_news_per_run": 260,         # real Google News requests per run (cached searches are free)
+    "analyst_backfill_per_run": 260,     # historical Google News windows per run (then they are marked done)
+    "analyst_news_per_run": 540,         # real Google News requests per run (cached searches are free)
     "analyst_pair_queries_per_run": 60,  # recent (firm, ticker) searches per run (rotating)
-    "analyst_seconds": 780,              # time budget for collecting (prices get 4 extra minutes)
-    "analyst_max_price_tickers": 350,    # long price histories fetched per run (cached ~1 day)
+    "analyst_stock_queries_per_run": 70, # recent per-stock searches per run (rotating over popular + often-rated stocks)
+    "analyst_seconds": 1260,             # time budget for collecting (prices get 7 extra minutes)
+    "analyst_max_price_tickers": 700,    # long price histories fetched per run (cached ~1 day)
     "analyst_api_per_day": 220,          # FMP free plan: 250 calls/day
     "analyst_min_ratings": 3,            # ranked from this many measurable ratings
     "analyst_discover_min": 3,           # show auto-discovered analysts from this many named ratings
-    "analyst_auto_follow_min": 5,        # discovered analysts with this many named ratings are also searched ...
-    "analyst_auto_follow_max": 25,       # ... at most this many of them
+    "analyst_auto_follow_min": 4,        # discovered analysts with this many named ratings are also searched ...
+    "analyst_auto_follow_max": 120,      # ... at most this many of them (best performers first)
+    "analyst_top_n": 30,                 # "top analysts": the best this many by score ...
+    "analyst_top_score": 60,             # ... or anyone with at least this score (pinned always count)
+    "analyst_top_fast": 50,              # top analysts searched every run with a 2-day window (fresh signals)
+    "analyst_push_top": True,            # push bullish calls of top analysts (also when not followed) + clusters
     "analyst_push": True,                # ntfy push for new ratings of followed analysts
 }
 
@@ -208,6 +219,31 @@ MARKET_SWEEPS = [
     'reiterates "buy" rating', 'reiterates "outperform"', 'maintains "overweight"', '"remains a buy on"',
     '"sticks to its buy rating"', '"remains a sell on"', '"remains a hold on"',
 ]
+
+# Sites that publish one headline per analyst call, usually with the analyst's name ("Needham's Quinn Bolton ...",
+# "X Remains a Buy on Y"). Searched recently every run and month by month for the history: the discovery engine.
+SITE_SWEEPS = [
+    'site:tipranks.com "Buy rating"', 'site:tipranks.com "Hold rating"', 'site:tipranks.com "Sell rating"',
+    'site:tipranks.com "Remains a"', 'site:tipranks.com "Sticks to"', 'site:tipranks.com "price target"',
+    'site:thefly.com "price target"', 'site:thefly.com upgraded OR downgraded OR initiated',
+    'site:marketbeat.com "price target"', 'site:marketbeat.com upgraded OR downgraded',
+    'site:benzinga.com "price target"', 'site:benzinga.com "maintains" OR "upgrades" OR "downgrades"',
+    'site:streetinsider.com "price target"', 'site:investing.com "price target"', 'site:gurufocus.com "price target"',
+    'site:seekingalpha.com analyst upgrade OR downgrade', 'site:investors.com analyst "price target"',
+    'site:finance.yahoo.com analyst "price target"', 'site:barrons.com analyst upgrade OR downgrade',
+]
+HISTORY_SWEEPS = SITE_SWEEPS[:8] + ['"Remains a Buy on"', '"Sticks to Their Buy Rating"', '"Maintains Buy Rating"',
+                                    '"Strong Buy" analyst', '"top pick" analyst', 'upgraded to "buy" analyst']
+
+# Large, heavily covered US stocks: many analysts rate them, so they are searched on their own (plus the stocks that
+# show up most in the collected ratings).
+POPULAR = """AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD INTC QCOM TXN MU AMAT LRCX KLAC ADI MRVL NXPI ON MCHP ARM SMCI
+DELL HPQ HPE NTAP WDC STX PSTG ANET CSCO IBM ORCL CRM ADBE NOW INTU SNOW PLTR PANW CRWD ZS FTNT NET DDOG MDB TEAM
+WDAY SHOP UBER ABNB DASH NFLX DIS SPOT RBLX COIN HOOD SQ PYPL V MA AXP JPM BAC WFC C GS MS SCHW BLK
+UNH LLY JNJ PFE MRK ABBV BMY AMGN GILD VRTX REGN ISRG TMO DHR ABT MDT SYK BSX CVS HUM CI
+XOM CVX COP SLB OXY EOG BA LMT RTX NOC GE CAT DE HON MMM UPS FDX UNP
+WMT COST TGT HD LOW NKE SBUX MCD CMG KO PEP PG CL MDLZ EL LULU
+TSM ASML SONY BABA PDD JD NIO RIVN LCID F GM T VZ TMUS CMCSA CHTR""".split()
 
 
 def _rx_rating(text: str) -> str | None:
@@ -531,7 +567,11 @@ class Store:
 
     def save(self):
         self.ratings.sort(key=lambda r: r["d"])
-        self.ratings = self.ratings[-60000:]
+        self.ratings = self.ratings[-120000:]
+        old = (date.today() - timedelta(days=400)).isoformat()
+        for r in self.ratings:
+            if r["d"] < old:
+                r.pop("h", None)                       # the link stays; headline text only for the last ~13 months
         if len(self.mentions) > 3000:                  # keep the most-mentioned names
             keep = sorted(self.mentions, key=lambda a: -self.mentions[a].get("n", 0))[:3000]
             self.mentions = {a: self.mentions[a] for a in keep}
@@ -568,7 +608,8 @@ def people_sets(cfg: dict, store: Store) -> tuple[dict, dict]:
             c["firms"][r["f"]] = c["firms"].get(r["f"], 0) + 1
     display = dict(collect)
     auto = 0
-    for a in sorted(counts, key=lambda a: -counts[a]["n"]):
+    perf = (store.meta.get("perf") or {})       # score per analyst from the previous run (best ones searched first)
+    for a in sorted(counts, key=lambda a: (-(perf.get(a) or 0), -counts[a]["n"])):
         c = counts[a]
         firms = sorted(c["firms"], key=lambda f: -c["firms"][f])
         if c["n"] >= cfg["analyst_auto_follow_min"] and auto < cfg["analyst_auto_follow_max"]:
@@ -679,8 +720,41 @@ class Collector:
             qs.append((f'"{name}" rating OR "price target" OR upgrade OR downgrade', "30d", 12))
         return self._run(qs)
 
+    def news_top(self):
+        """The best analysts (score from the previous run) + pinned: every run, last 2 days, so new calls arrive fast."""
+        perf = self.store.meta.get("perf") or {}
+        top = [a for a in sorted(perf, key=lambda a: -perf[a])][:self.cfg["analyst_top_fast"]]
+        top = list(dict.fromkeys([a for a, i in self.people.items() if i.get("pin")] + top))
+        return self._run([(f'"{a}"', "2d", 1.5) for a in top])
+
     def news_market(self):
-        return self._run([(q, "2d", 4) for q in MARKET_SWEEPS])
+        return self._run([(q, "2d", 1.5) for q in MARKET_SWEEPS])
+
+    def news_sites(self):
+        return self._run([(q, "2d", 1.5) for q in SITE_SWEEPS])
+
+    def stocks(self) -> list[str]:
+        """Popular stocks + the stocks that appear most in the collected ratings."""
+        cnt: dict[str, int] = {}
+        for r in self.store.ratings[-30000:]:
+            cnt[r["t"]] = cnt.get(r["t"], 0) + 1
+        top = sorted(cnt, key=lambda t: -cnt[t])[:250]
+        out = list(dict.fromkeys(POPULAR + top))
+        return [t for t in out if t in self.m.tmap]
+
+    def news_stocks_recent(self):
+        st = self.stocks()
+        if not st:
+            return True
+        start = self.store.meta.get("stock_cursor", 0) % len(st)
+        for i in range(min(len(st), self.cfg["analyst_stock_queries_per_run"])):
+            t = st[(start + i) % len(st)]
+            items = self._news(f'{t} analyst "price target" OR upgrade OR downgrade OR rating', "7d", 24)
+            if items is None:
+                return False
+            self.ingest(items, "news")
+            self.store.meta["stock_cursor"] = (start + i + 1) % len(st)
+        return True
 
     def news_firms(self, followed_only: bool):
         mine = sorted({f for n, i in self.people.items() for f in self._firms(n, i) if f in FIRMS})
@@ -732,6 +806,13 @@ class Collector:
         for f, t in self.pairs():
             for a, b in _quarters_back(self.today, years):
                 jobs.append((a, 1, f'"{_short(f)}" {t} rating OR "price target" OR upgrade OR downgrade after:{a} before:{b}'))
+        for a, b in _months_back(self.today, years):                    # discovery: who rated what, back in time
+            for q in HISTORY_SWEEPS:
+                jobs.append((a, 2, f'{q} after:{a} before:{b}'))
+        for t in POPULAR[:80]:
+            if t in self.m.tmap:
+                for a, b in _quarters_back(self.today, years):
+                    jobs.append((a, 3, f'{t} analyst "price target" OR upgrade OR downgrade after:{a} before:{b}'))
         jobs.sort(key=lambda j: (-int(j[0].replace("-", "")), j[1]))      # newest history first, for everyone
         todo = [q for _, _, q in jobs if q not in self.store.done]
         self.store.meta["backfill_total"] = len(jobs)
@@ -797,14 +878,17 @@ class Collector:
         if not key:
             return
         base = "https://financialmodelingprep.com/stable/"
-        if self._api_ok("fmp", "_latest", 0):           # market-wide feeds, every run
+        if self._api_ok("fmp", "_latest", 0):           # market-wide feeds, every run (3 pages each)
             for path, fn in (("price-target-latest-news", self._fmp_target_rows),
                              ("grades-latest-news", self._fmp_grade_rows)):
-                try:
-                    fn(net.get_json(base + path + "?" + urllib.parse.urlencode({"page": 0, "limit": 100, "apikey": key})))
-                except Exception as ex:
-                    self.log(f"Analisten: FMP {path} niet beschikbaar ({str(ex)[:60]})")
-            self._api_used("fmp", "_latest", 2)
+                for page in range(3):
+                    try:
+                        fn(net.get_json(base + path + "?" + urllib.parse.urlencode({"page": page, "limit": 100,
+                                                                                    "apikey": key})))
+                    except Exception as ex:
+                        self.log(f"Analisten: FMP {path} niet beschikbaar ({str(ex)[:60]})")
+                        break
+            self._api_used("fmp", "_latest", 6)
         for t in tickers:
             if not self._api_ok("fmp", t):
                 continue
@@ -1043,6 +1127,69 @@ def stats(rows: list[dict], min_n: int) -> dict:
             "ptup": sum(ups) / len(ups) if ups else None, "pterr": sum(errs) / len(errs) if errs else None}
 
 
+def _close_on(h: dict, iso: str) -> float | None:
+    """Last close on or before `iso`."""
+    i = bisect.bisect_right(h["d"], iso) - 1
+    return h["c"][i] if i >= 0 else None
+
+
+def portfolio(rows: list[dict], hist: dict, bench: dict | None, today: date, max_pts: int = 120) -> dict | None:
+    """Follow-the-signals portfolio: every week, equal weight in each stock the analyst currently has a call on
+    (Buy/Strong Buy = long, Sell/Strong Sell = short, Hold = nothing; a call expires after 12 months).
+    No positions = cash. Compared with buying the S&P 500 on the same first day."""
+    if not bench or not bench.get("d"):
+        return None
+    calls: dict[str, list[tuple[str, int]]] = {}
+    for r in sorted(rows, key=lambda x: x["d"]):
+        if r.get("code") and r["t"] in hist:
+            calls.setdefault(r["t"], []).append((r["d"], DIRECTION.get(r["code"], 0)))
+    if not calls:
+        return None
+    first = min(c[0][0] for c in calls.values())
+    i0 = bisect.bisect_left(bench["d"], first)
+    grid = bench["d"][i0::5]
+    if bench["d"] and (not grid or grid[-1] != bench["d"][-1]):
+        grid.append(bench["d"][-1])
+    if len(grid) < 6:
+        return None
+    px = {t: [_close_on(hist[t], g) for g in grid] for t in calls}
+    cdates = {t: [d for d, _ in cl] for t, cl in calls.items()}
+    v, b, vs, bs, exposure = 1.0, 1.0, [1.0], [1.0], []
+    b0 = _close_on(bench, grid[0])
+    for k in range(1, len(grid)):
+        prev = grid[k - 1]
+        rets = []
+        for t, cl in calls.items():
+            j = bisect.bisect_right(cdates[t], prev) - 1
+            if j < 0:
+                continue
+            d, sign = cl[j]
+            if not sign or (date.fromisoformat(prev) - date.fromisoformat(d)).days > 365:
+                continue
+            p0, p1 = px[t][k - 1], px[t][k]
+            if p0 and p1:
+                rets.append(sign * (p1 / p0 - 1))
+        exposure.append(len(rets))
+        if rets:
+            v *= 1 + max(-0.9, sum(rets) / len(rets))
+        vs.append(v)
+        bc = _close_on(bench, grid[k])
+        b = bc / b0 if bc and b0 else b
+        bs.append(b)
+    years = max(1 / 52, (date.fromisoformat(grid[-1]) - date.fromisoformat(grid[0])).days / 365.25)
+    ann = v ** (1 / years) - 1 if v > 0 else -1.0
+    bann = b ** (1 / years) - 1 if b > 0 else -1.0
+    step = max(1, len(grid) // max_pts)
+    idx = list(range(0, len(grid), step))
+    if idx[-1] != len(grid) - 1:
+        idx.append(len(grid) - 1)
+    d0 = date.fromisoformat(grid[0])
+    return {"tot": round(v - 1, 4), "btot": round(b - 1, 4), "ann": round(ann, 4), "bann": round(bann, 4),
+            "annx": round(ann - bann, 4), "yrs": round(years, 2), "pos": exposure[-1] if exposure else 0,
+            "d0": grid[0], "o": [(date.fromisoformat(grid[i]) - d0).days for i in idx],
+            "v": [round(vs[i], 4) for i in idx], "b": [round(bs[i], 4) for i in idx]}
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 
 def _weekly(h: dict, since: str) -> dict:
@@ -1077,17 +1224,19 @@ def run(cfg: dict, today: date, tmap: dict, names: dict, state_path: Path, csv_p
     print(f"  {len(collect)} analysts searched ({sum(1 for i in collect.values() if i.get('auto'))} auto-followed)",
           flush=True)
     col.csv_import(csv_path)
-    steps = [("analysts", col.news_people), ("market-wide", col.news_market),
+    steps = [("top analysts (fast)", col.news_top), ("market-wide", col.news_market), ("analyst sites", col.news_sites),
+             ("analysts", col.news_people),
              ("firms of followed analysts", lambda: col.news_firms(True)), ("covered stocks", col.news_pairs_recent),
+             ("popular stocks", col.news_stocks_recent),
              ("history backfill", col.news_backfill), ("other firms", lambda: col.news_firms(False))]
-    for label, fn in steps[:4]:
+    for label, fn in steps[:7]:
         print(f"  Google News: {label} ...", flush=True)
         fn()
     covered = sorted({t for _, t in col.pairs()})
     print(f"  APIs (FMP/Finnhub when a key is set) for {len(covered)} covered stocks ...", flush=True)
     col.fmp(covered)
     col.finnhub(covered)
-    for label, fn in steps[4:]:
+    for label, fn in steps[7:]:
         print(f"  Google News: {label} ...", flush=True)
         fn()
 
@@ -1106,7 +1255,7 @@ def run(cfg: dict, today: date, tmap: dict, names: dict, state_path: Path, csv_p
         bench = prices.long_history("SPY")
     except Exception as ex:
         log(f"Analisten: SPY-koersen ontbreken ({ex})")
-    deadline = time.monotonic() + 240                    # prices get their own few minutes after the news budget
+    deadline = time.monotonic() + 420                    # prices get their own few minutes after the news budget
     for t in tickers:
         if time.monotonic() > deadline:
             break
@@ -1135,8 +1284,11 @@ def run(cfg: dict, today: date, tmap: dict, names: dict, state_path: Path, csv_p
             continue
         st = stats([x for x in rows if x.get("code")], cfg["analyst_min_ratings"])
         rows.sort(key=lambda x: x["d"])
-        cur = {}
+        cur, last_pt, n_t = {}, {}, {}
         for x in rows:
+            n_t[x["t"]] = n_t.get(x["t"], 0) + 1
+            if x.get("pt"):
+                last_pt[x["t"]] = x
             if x.get("code"):
                 cur[x["t"]] = x
         mfirms = (store.mentions.get(a) or {}).get("firms", {})
@@ -1145,15 +1297,28 @@ def run(cfg: dict, today: date, tmap: dict, names: dict, state_path: Path, csv_p
         holdings = []
         for t, x in sorted(cur.items(), key=lambda kv: kv[1]["d"], reverse=True):
             last_px = hist[t]["c"][-1] if t in hist else None
-            pta = x.get("pta") or (x["pt"] / split_factor(hist.get(t), x["d"]) if x.get("pt") else None)
-            holdings.append({"t": t, "code": x["code"], "d": x["d"], "pt": round(pta, 2) if pta else None,
+            y = x if x.get("pt") else last_pt.get(t)          # the latest target on this stock, if within 12 months
+            if y is not None and y is not x and (date.fromisoformat(x["d"]) - date.fromisoformat(y["d"])).days > 365:
+                y = None
+            pta = None
+            if y is not None and y.get("pt"):
+                pta = y.get("pta") or y["pt"] / split_factor(hist.get(t), y["d"])
+            now = round(last_px / x["p0"] - 1, 4) if last_px and x.get("p0") else None
+            sign = DIRECTION.get(x["code"], 0)
+            holdings.append({"t": t, "code": x["code"], "d": x["d"], "act": x.get("act"), "pr": x.get("pr"),
+                             "pt": round(pta, 2) if pta else None, "ptd": y["d"] if y is not None else None,
+                             "p0": x.get("p0"), "px": last_px, "n": n_t.get(t, 0),
                              "up": round(pta / last_px - 1, 4) if pta and last_px else None,
-                             "ret": x.get("ret"), "sret": x.get("sret")})
+                             "ret": x.get("ret"), "sret": x.get("sret"), "now": now,
+                             "snow": round(sign * now, 4) if now is not None and sign else None,
+                             "old": (today - date.fromisoformat(x["d"])).days > 365})
+        pf = portfolio(rows, hist, bench, today) if rows else None
         leaders.append({"a": a, "f": firm_now, "firms": firm_names(info) or list(mfirms), "sec": info.get("sector", ""),
                         "fol": bool(info["followed"]), "pin": bool(info.get("pin")), "auto": bool(info.get("auto")),
                         "n_all": len(rows), "named": sum(1 for x in rows if x["via"] == "name"),
-                        **st, "last": rows[-1] if rows else None, "cur": holdings[:80]})
+                        **st, "last": rows[-1] if rows else None, "cur": holdings[:250], "pf": pf})
     leaders.sort(key=lambda x: (x["score"] is None, -(x["score"] or 0), -x["n_all"]))
+    store.meta["perf"] = {l["a"]: l["score"] for l in leaders if l["score"] is not None}
 
     # firm-level ratings nobody is attributed to: still shown in the feed (newest only)
     attributed = {id(r) for r, _, _ in pairs}
@@ -1165,7 +1330,7 @@ def run(cfg: dict, today: date, tmap: dict, names: dict, state_path: Path, csv_p
         if r["t"] in hist:
             row.update(measure(r, row["code"], hist[r["t"]], bench, today))
         loose_rows.append(row)
-    feed = sorted(out_ratings, key=lambda x: x["d"])[-6000:] + loose_rows
+    feed = sorted(out_ratings, key=lambda x: x["d"])[-12000:] + loose_rows
     feed.sort(key=lambda x: x["d"], reverse=True)
 
     since = (today - timedelta(days=365 * 5)).isoformat()
@@ -1190,6 +1355,10 @@ def run(cfg: dict, today: date, tmap: dict, names: dict, state_path: Path, csv_p
              if id(r) in added and (display[a]["followed"] or display[a].get("pin"))
              and (today - date.fromisoformat(x["d"])).days <= 3]
 
+    top = top_analysts(leaders, cfg)
+    followed_set = {a for a, i in display.items() if i["followed"] or i.get("pin")}
+    early = early_signals(out_ratings, added, pairs, top, today, last_px, followed_set)
+
     store.meta["last_run"] = today.isoformat()
     seeding = first_time or not store.meta.get("pushed_once")
     store.meta["pushed_once"] = True
@@ -1207,8 +1376,59 @@ def run(cfg: dict, today: date, tmap: dict, names: dict, state_path: Path, csv_p
                      "years": cfg["analyst_backfill_years"], "min_n": cfg["analyst_min_ratings"],
                      "searches": col.news_calls, "requests": col.net_calls,
                      "pinned": [a for a, i in display.items() if i.get("pin")],
+                     "top": top,
                      "repo": os.environ.get("GITHUB_REPOSITORY", "")},
-            "fresh": [] if seeding else fresh}
+            "fresh": [] if seeding else fresh,
+            "early": {"top": [], "clusters": []} if seeding else early}
+
+
+def top_analysts(leaders: list[dict], cfg: dict) -> dict[str, float]:
+    """name -> quality weight (0.3-1) for the analysts whose calls count as 'top' signals."""
+    scored = [l for l in leaders if l.get("score") is not None]
+    out = {}
+    for i, l in enumerate(scored):
+        if i < cfg["analyst_top_n"] or l["score"] >= cfg["analyst_top_score"]:
+            out[l["a"]] = max(0.3, min(1.0, l["score"] / 100))
+    for l in leaders:
+        if l.get("pin") and l["a"] not in out:
+            out[l["a"]] = max(0.3, min(1.0, (l.get("score") or 50) / 100))
+    return out
+
+
+def bullish(x: dict) -> bool:
+    """A call worth acting on: upgrade / initiation at Buy, any Strong Buy, or a Buy with a raised target."""
+    code = x.get("r") or x.get("code")
+    if DIRECTION.get(code or "", 0) <= 0:
+        return False
+    return x.get("act") in ("up", "init", "pt_up") or code == "SB"
+
+
+def early_signals(out_ratings: list[dict], added_ids: set, pairs: list, top: dict, today: date, last_px: dict,
+                  followed: set, days: int = 14) -> dict:
+    """New bullish calls from top analysts (not already pushed as followed) and clusters: 2+ top analysts bullish
+    on the same stock within `days`, at least one of them new this run."""
+    cut = (today - timedelta(days=days)).isoformat()
+    new_top, recent = [], {}
+    for (r, a, _), x in zip(pairs, out_ratings):
+        if a not in top or x["d"] < cut:
+            continue
+        code = x.get("code")
+        if DIRECTION.get(code or "", 0) > 0:
+            cur = recent.setdefault(x["t"], {})
+            if a not in cur or x["d"] > cur[a]["d"]:
+                cur[a] = {**x, "new": id(r) in added_ids}
+        if id(r) in added_ids and bullish(x) and a not in followed and (today - date.fromisoformat(x["d"])).days <= 3:
+            new_top.append(x)
+    clusters = []
+    for t, by in recent.items():
+        if len(by) >= 2 and any(v["new"] for v in by.values()):
+            xs = sorted(by.values(), key=lambda v: -top[v["a"]])
+            ups = [v["pta"] / last_px[t] - 1 for v in xs if v.get("pta") and last_px.get(t)]
+            clusters.append({"t": t, "n": len(xs), "a": [f'{v["a"]} ({v["f"]})' for v in xs][:5],
+                             "up": round(sum(ups) / len(ups), 4) if ups else None,
+                             "w": round(sum(top[v["a"]] for v in xs), 2)})
+    clusters.sort(key=lambda c: -c["w"])
+    return {"top": sorted(new_top, key=lambda x: -top[x["a"]]), "clusters": clusters}
 
 
 def push_lines(fresh: list[dict]) -> list[str]:

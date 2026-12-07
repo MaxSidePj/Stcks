@@ -385,6 +385,18 @@ def main():
             f"{c['ticker']} {c['score']} · {catalysts.KINDS[c['catalysts'][0]['kind']].split(' (')[0]} · {dates.label(c['catalysts'][0].get('window'))}"
             for c in top), ["newspaper"], 2)
 
+    early = (ana or {}).get("early") or {}
+    if ana and (early.get("top") or early.get("clusters")) and cfg.get("analyst_push_top", True):
+        lines = [f"🚀 {c['t']}: {c['n']} top-analisten positief"
+                 + (f" (gem. upside {c['up'] * 100:+.0f}%)" if c.get("up") is not None else "")
+                 + " · " + ", ".join(c["a"][:3]) for c in early.get("clusters", [])[:5]]
+        lines += analysts.push_lines(early.get("top", []))
+        push(f"🚀 Vroege koopsignalen · {len(early.get('clusters', []))} clusters, {len(early.get('top', []))} top-calls",
+             "\n".join(lines[:10]), ["rocket"], 4)
+        for c in early.get("clusters", [])[:10]:
+            alerts.append({"date": now, "ticker": c["t"], "kind": "analyst", "score": 0,
+                           "title": f"🚀 {c['t']}: {c['n']} top-analisten positief", "body": ", ".join(c["a"])})
+
     if ana and ana["fresh"] and cfg.get("analyst_push", True):
         lines = analysts.push_lines(ana["fresh"])
         push(f"📈 Analisten · {len(ana['fresh'])} nieuwe rating{'s' if len(ana['fresh']) > 1 else ''}",
