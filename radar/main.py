@@ -13,13 +13,15 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import cache
-from radar import (catalysts, dashboard, dates, fundamentals, gurus, insiders, llm, media, news, politicians, prices,
+from radar import (analysts, catalysts, dashboard, dates, fundamentals, gurus, insiders, llm, media, news, politicians, prices,
                    score, sec, track, trials)
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 STATE_FILE = ROOT / "state" / "radar.json"
 TRACK_FILE = ROOT / "state" / "track.json"
+ANALYST_FILE = ROOT / "state" / "analysts.json"
+ANALYST_CSV = ROOT / "analyst_ratings.csv"
 
 DEFAULTS = {
     "forms": "8-K,6-K",            # press releases of US (8-K) and foreign (6-K) SEC filers
@@ -45,6 +47,7 @@ DEFAULTS = {
     "media_days": 14,
     "media": media.DEFAULT_FEEDS,  # {"name": RSS url}; YouTube: https://www.youtube.com/feeds/videos.xml?channel_id=UC...
     "track_max_prices": 400,       # price lookups per run for the track record
+    **analysts.DEFAULTS,           # analyst ratings tracker (first tabs of the dashboard)
 }
 
 
@@ -91,7 +94,7 @@ def push(title: str, message: str, tags: list[str], priority: int = 3):
         print(f"  push failed: {e}")
 
 
-ICON = {"countdown": "⏰", "new": "🎯", "insider": "🧑‍💼", "politician": "🏛️"}
+ICON = {"analyst": "📈", "countdown": "⏰", "new": "🎯", "insider": "🧑‍💼", "politician": "🏛️"}
 
 
 def cat_key(c: dict) -> str:
@@ -175,6 +178,13 @@ def main():
     print("Media feeds (YouTube, podcasts, CNBC) ...", flush=True)
     med = media.scan(cfg, today, tmap, long_names, log)
     print(f"  {len(med['items'])} items mentioning stocks", flush=True)
+
+    print("Analyst ratings (Google News, optional FMP/Finnhub, analyst_ratings.csv) ...", flush=True)
+    try:
+        ana = analysts.run(cfg, today, tmap, names, ANALYST_FILE, ANALYST_CSV, log)
+    except Exception as ex:                      # never let this break the catalyst radar
+        log(f"Analisten-tracker faalde: {ex}")
+        ana = None
 
     watch = load_watchlist()
     watch_t = {t for t, _ in watch}
@@ -375,6 +385,15 @@ def main():
             f"{c['ticker']} {c['score']} · {catalysts.KINDS[c['catalysts'][0]['kind']].split(' (')[0]} · {dates.label(c['catalysts'][0].get('window'))}"
             for c in top), ["newspaper"], 2)
 
+    if ana and ana["fresh"] and cfg.get("analyst_push", True):
+        lines = analysts.push_lines(ana["fresh"])
+        push(f"📈 Analisten · {len(ana['fresh'])} nieuwe rating{'s' if len(ana['fresh']) > 1 else ''}",
+             "\n".join(lines), ["chart_with_upwards_trend"], 3)
+        for x in ana["fresh"][:20]:
+            alerts.append({"date": now, "ticker": x["t"], "kind": "analyst", "score": 0,
+                           "title": f"{x['a']} ({x['f']}): {x['t']} {analysts.LABEL.get(x.get('r') or x.get('code') or '', '')}",
+                           "body": (x.get("h") or "")[:160]})
+
     for r in guru_reports:                      # a famous investor published a new quarterly 13F
         if state["guru_seen"].get(str(r["cik"])) != r["accn"]:
             newly_added = str(r["cik"]) not in state["guru_seen"] and state["guru_seen"]
@@ -397,7 +416,8 @@ def main():
              "companies": len(cands), "seconds": round(time.monotonic() - t0), "ai": llm.available()}
     shown = ranked[:cfg["show_top"]] + [c for c in ranked[cfg["show_top"]:] if c["watch"]]
     extra = {"insiders": insider_rows, "politicians": pol_trades, "media": med,
-             "track": {"summary": track.summary(track_data), "signals": track_data["signals"][-300:]}}
+             "track": {"summary": track.summary(track_data), "signals": track_data["signals"][-300:]},
+             "analysts": ana}
     (SITE / "index.html").write_text(dashboard.render(shown, state["alerts"], stats, errors, now, cfg, guru_reports, extra),
                                      encoding="utf-8")
     STATE_FILE.write_text(json.dumps(state, separators=(",", ":")), encoding="utf-8")
