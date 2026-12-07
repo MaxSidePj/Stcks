@@ -6,6 +6,55 @@ overname/strategische review, EU-goedkeuring) **voordat het publiek erop ingespe
 Draait automatisch via GitHub Actions (om de 2 uur op weekdagen, 1x in het weekend) en publiceert een
 mobiel dashboard op GitHub Pages.
 
+## 🏆 Analisten-tracker (eerste tabs van het dashboard)
+
+Volgt de ratings (Strong Buy, Buy, Hold, Sell …) en koersdoelen van topanalisten, zoals WallStreetZen/TipRanks,
+maar **gratis**, en meet zelf hoe goed ze scoren.
+
+- **Tab Analisten**: ranglijst met score 0-100 = 60% succesratio (rating ging de goede kant op binnen 12 maanden)
+  + 40% gemiddeld rendement t.o.v. de S&P 500. Klik op een analist voor de **grafiek** (koers met ▲ Buy / ● Hold / ▼ Sell
+  op elke ratingdag), het resultaat per rating, hun huidige mening per aandeel (met koersdoel en upside) en de volledige historiek.
+- **Tab Ratings**: alle nieuwe en oude ratings, filterbaar op gevolgde analisten, up/downgrades, Strong Buy/Buy/Hold/Sell/Strong Sell, met koersdoel, en ticker.
+- **Tab Aandelen**: per aandeel de huidige meningen (laatste 12 maanden) van de beste en vastgepinde analisten, met gemiddeld koersdoel en upside t.o.v. de laatste koers.
+- **Tab Mijn lijst**: analisten die je vastpint (ook via ☆ naast een naam) staan **altijd bovenaan** de tab Analisten, ook met een lage score.
+  De lijst wordt in de browser bewaard; zet de namen ook in `config.json` → `"analysts_pinned": ["Naam", "Naam (Firma)"]`
+  zodat de server hun ratings en historiek opzoekt (de tab geeft die regel kant-en-klaar).
+- **⚡ Strong Buy / Strong Sell** (ook "conviction list", "top pick", "focus list") worden apart herkend: gevuld label, ▲▲/▼▼ in de grafiek en een eigen succesmeting.
+- **🎯 Koersdoelen**: lijn in de grafiek, upside op de ratingdag, of het doel binnen 12 maanden gehaald werd (en na hoeveel dagen) en de afwijking na 12 maanden. Koersdoelen van vóór een aandelensplitsing (bv. NVIDIA 10:1) worden omgerekend.
+- **Push** (ntfy) bij een nieuwe rating van een gevolgde analist.
+- Alles wat vroeger in het dashboard stond, zit nu onder de laatste tab **Radar & meer ▸** (met subtabs).
+
+Bronnen (alle gratis):
+
+| Bron | Wat | Nodig |
+|---|---|---|
+| **Google News RSS** | Rating-headlines per analist, per firma en per (firma, aandeel). Elke run wordt ook een stuk **historiek** doorzocht (maand per maand terug, standaard 5 jaar, ±150 zoekvensters per run), plus marktbrede zoekopdrachten ("upgrades", "strong buy", "top pick" …) en per firma, zodat ook nieuwe analisten ontdekt worden (vaak genoemde worden automatisch mee gevolgd) tot alles gedaan is | niets |
+| **Financial Modeling Prep** | Koersdoel-berichten **met analistnaam** + volledige rating-historiek per aandeel en firma | gratis key → secret `FMP_API_KEY` (gratis plan: 250 calls/dag, de tracker blijft onder `analyst_api_per_day`) |
+| **Finnhub** | Upgrade/downgrade-historiek per aandeel (op firmaniveau) | gratis key → secret `FINNHUB_API_KEY` |
+| **`analyst_ratings.csv`** | Ratings die je zelf toevoegt (bv. oude ratings die je op een website ziet) | niets |
+
+Een headline noemt vaak enkel de firma ("Citi upgrades Dell to Buy"). Zo'n rating wordt aan een analist toegewezen als
+die het aandeel bij die firma volgt (gezien in een headline met hun naam, via FMP, of via `tickers` in config.json);
+in het dashboard staat dat als **"via firma"**. Alles wordt bewaard in `state/analysts.json`, dus de historiek groeit elke run.
+
+Analisten volgen: `config.json` → `radar` → `analysts`:
+
+```json
+"Harsh Kumar": {"firms": ["Piper Sandler", "BMO Capital"], "sector": "Semiconductors", "tickers": ["NVDA", "AMD"]}
+```
+
+- `firms`: de firma('s) zoals ze in headlines staan (zie `FIRMS` in `radar/analysts.py` voor de herkende namen).
+  Van firma gewisseld? Gebruik `{"Piper Sandler": ["", "2026-06-30"], "BMO Capital": ["2026-07-01", ""]}` (sinds/tot).
+- `tickers` (optioneel): aandelen waarvan je zeker weet dat ze die volgen. De dekking wordt ook automatisch geleerd.
+- `aka` (optioneel): andere schrijfwijzen, bv. `["Tim Arcuri"]`.
+
+Analisten die vaak op naam in het nieuws komen maar die je niet volgt, verschijnen als **"ontdekt"**. Zo vind je
+nieuwe goede analisten. Instellingen: `analyst_backfill_years`, `analyst_backfill_per_run`, `analyst_push`,
+`analyst_min_ratings` (zie `DEFAULTS` in `radar/analysts.py`).
+
+**Beperking:** headlines zijn geen volledige database. Je krijgt een groot deel van de ratings, niet alle. FMP/Finnhub
+vullen veel aan. Gebruik de score als richting, niet als absolute waarheid.
+
 ## Wat wordt er gescand?
 
 | Bron | Wat | Waarom |
@@ -40,6 +89,7 @@ GitHub → Settings → Secrets and variables → Actions:
 
 - `SEC_CONTACT_EMAIL` *(verplicht)*: SEC vraagt een contactadres in de User-Agent.
 - `NTFY_TOPIC` *(aanbevolen)*: geheim topic-naam; installeer de **ntfy**-app en abonneer je op hetzelfde topic.
+- `FMP_API_KEY` / `FINNHUB_API_KEY` *(optioneel, gratis)*: extra analisten-ratings (zie hierboven).
 - `ANTHROPIC_API_KEY` *(optioneel)*: zet de Claude-analyse aan (model `claude-opus-5-5`, gecachet per kandidaat
   zodat ongewijzigde kandidaten niet opnieuw geanalyseerd worden).
 

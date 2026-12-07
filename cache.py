@@ -13,6 +13,17 @@ def _path(key: str) -> Path:
     return DIR / (hashlib.sha1(key.encode()).hexdigest() + ".json")
 
 
+def is_fresh(key: str, ttl_hours: float) -> bool:
+    """True when get(key, ttl_hours, ...) would return the cached value without fetching."""
+    p = _path(key)
+    if not p.exists():
+        return False
+    try:
+        return time.time() - json.loads(p.read_text(encoding="utf-8"))["t"] < ttl_hours * 3600
+    except Exception:
+        return False
+
+
 def get(key: str, ttl_hours: float, fetch):
     """Return the cached value if younger than ttl, otherwise call fetch() and store it.
     If fetch fails and an older copy exists, the older copy is used."""

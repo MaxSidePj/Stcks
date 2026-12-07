@@ -1,0 +1,6 @@
+# Handmatige analisten-ratings (oud of nieuw). Eén rating per regel; lijnen met # worden genegeerd.
+# rating: Strong Buy / Buy / Outperform / Overweight / Hold / Neutral / Equal-Weight / Sell / Underperform / ...
+# action (optioneel): upgrade / downgrade / initiate / maintain   ·   price_target en url zijn optioneel.
+# Voorbeeld (verwijder het # om te gebruiken):
+# 2024-05-14,Harsh Kumar,Piper Sandler,AMD,Overweight,200,maintain,https://...
+date,analyst,firm,ticker,rating,price_target,action,url

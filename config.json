@@ -1,5 +1,29 @@
 {
   "radar": {
+    "analysts": {
+      "Mark Miller": {"firms": ["Benchmark"], "sector": "Software / tech"},
+      "Asiya Merchant": {"firms": ["Citi"], "sector": "IT hardware", "tickers": ["DELL", "HPQ", "HPE", "NTAP", "WDC", "STX", "SNDK"]},
+      "Harsh Kumar": {"firms": ["Piper Sandler", "BMO Capital"], "sector": "Semiconductors", "tickers": ["NVDA", "AMD"]},
+      "Quinn Bolton": {"firms": ["Needham"], "sector": "Semiconductors"},
+      "Vivek Arya": {"firms": ["BofA"], "sector": "Semiconductors"},
+      "Christopher Rolland": {"firms": ["Susquehanna"], "sector": "Semiconductors", "aka": ["Chris Rolland"]},
+      "Ruben Roy": {"firms": ["Stifel"], "sector": "Semiconductors / tech"},
+      "Timothy Arcuri": {"firms": ["UBS"], "sector": "Semiconductors", "aka": ["Tim Arcuri"]},
+      "Joseph Moore": {"firms": ["Morgan Stanley"], "sector": "Semiconductors", "aka": ["Joe Moore"]},
+      "Blayne Curtis": {"firms": ["Jefferies", "Barclays"], "sector": "Semiconductors"},
+      "Tim Long": {"firms": ["Barclays"], "sector": "IT hardware / networking"},
+      "Erik Woodring": {"firms": ["Morgan Stanley"], "sector": "IT hardware"},
+      "Nehal Chokshi": {"firms": ["Northland"], "sector": "Tech"},
+      "Krish Sankar": {"firms": ["TD Cowen"], "sector": "Semiconductors"},
+      "Gil Luria": {"firms": ["D.A. Davidson"], "sector": "Software / tech"},
+      "Kevin Cassidy": {"firms": ["Rosenblatt"], "sector": "Semiconductors"},
+      "Richard Shannon": {"firms": ["Craig-Hallum"], "sector": "Tech"},
+      "John Vinh": {"firms": ["KeyBanc"], "sector": "Semiconductors"}
+    },
+    "analyst_backfill_years": 5,
+    "analyst_backfill_per_run": 150,
+    "analysts_pinned": [],
+    "analyst_push": true,
     "alert_min_score": 65,
     "max_mcap_alert": 50000000000,
     "countdown_days": [
