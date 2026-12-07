@@ -29,9 +29,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      publish: ${{ steps.state.outputs.publish }}
 
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +99,28 @@ jobs:
         with:
           path: site
 
+  # Publishing is a separate job: GitHub sometimes needs a moment before a just-uploaded site is visible
+  # ("No artifacts named github-pages were found"). Waiting + one retry makes that harmless.
+  deploy:
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy2.outputs.page_url || steps.deploy.outputs.page_url }}
+    steps:
+      - name: Give GitHub a moment
+        run: sleep 20
+
       - id: deploy
-        if: steps.state.outputs.publish == 'true'
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Wait before retry
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+
+      - id: deploy2
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
