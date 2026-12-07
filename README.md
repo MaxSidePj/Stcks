@@ -19,6 +19,19 @@ maar **gratis**, en meet zelf hoe goed ze scoren.
 - **Tab Mijn lijst**: analisten die je vastpint (ook via ☆ naast een naam) staan **altijd bovenaan** de tab Analisten, ook met een lage score.
   De lijst wordt in de browser bewaard; zet de namen ook in `config.json` → `"analysts_pinned": ["Naam", "Naam (Firma)"]`
   zodat de server hun ratings en historiek opzoekt (de tab geeft die regel kant-en-klaar).
+- **🚀 Kansen (vroege koopsignalen)**: aandelen waar de beste analisten (top 30 op score, of score ≥ 60, + je vastgepinde)
+  recent positief over zijn (upgrade, Strong Buy, nieuwe dekking met Buy, hoger koersdoel), met een kansscore, filters
+  "🟢 nog niet gestegen" en "2+ top-analisten", en een mini-grafiek. De top-analisten worden **elke run** apart gezocht
+  (laatste 2 dagen) zodat nieuwe calls binnen ±2 uur binnen zijn, en er komt een **push** bij een nieuwe call van een
+  top-analist (ook als je die niet volgt) en bij een cluster (2+ top-analisten op hetzelfde aandeel binnen 14 dagen).
+  Uitzetten: `"analyst_push_top": false`.
+- **💰 Signalen volgen**: per analist het rendement als je elk signaal had gevolgd (gelijk gewicht, Buy = kopen, Sell = short,
+  Hold = niets, call vervalt na 12 maanden) t.o.v. de S&P 500. De ranglijst kan hierop sorteren, ook enkel voor **ontdekte**
+  analisten die nog niet in je lijst staan.
+- Per analist: grafiek **"Alle signalen op alle aandelen"** (één rij per aandeel) en een tabel met het **huidige signaal op elk
+  aandeel** dat die analist volgt (koersdoel, koers nu, upside nu, resultaat sinds het signaal).
+- **Ontdekken**: de server zoekt ook per site (TipRanks, TheFly, MarketBeat, Benzinga, StreetInsider, …), per populair aandeel
+  (±150) en maand per maand terug in de tijd. Analisten die vaak opduiken worden automatisch gevolgd (tot 80, best scorende eerst).
 - **⚡ Strong Buy / Strong Sell** (ook "conviction list", "top pick", "focus list") worden apart herkend: gevuld label, ▲▲/▼▼ in de grafiek en een eigen succesmeting.
 - **🎯 Koersdoelen**: lijn in de grafiek, upside op de ratingdag, of het doel binnen 12 maanden gehaald werd (en na hoeveel dagen) en de afwijking na 12 maanden. Koersdoelen van vóór een aandelensplitsing (bv. NVIDIA 10:1) worden omgerekend.
 - **Push** (ntfy) bij een nieuwe rating van een gevolgde analist.

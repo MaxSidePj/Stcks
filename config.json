@@ -21,7 +21,7 @@
       "John Vinh": {"firms": ["KeyBanc"], "sector": "Semiconductors"}
     },
     "analyst_backfill_years": 5,
-    "analyst_backfill_per_run": 150,
+    "analyst_backfill_per_run": 260,
     "analysts_pinned": [],
     "analyst_push": true,
     "alert_min_score": 65,
